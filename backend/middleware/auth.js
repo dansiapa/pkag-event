@@ -1,0 +1,134 @@
+import jwt from 'jsonwebtoken';
+import config from '../config.js';
+
+// Token blacklist (untuk logout) - in production gunakan Redis
+const tokenBlacklist = new Set();
+
+// Verify JWT Token Middleware
+export function authenticateToken(req, res, next) {
+  const authHeader = req.headers['authorization'];
+  const token = authHeader && authHeader.split(' ')[1];
+  
+  if (!token) {
+    return res.status(401).json({ 
+      success: false, 
+      message: 'Access token required' 
+    });
+  }
+  
+  // Check blacklist
+  if (tokenBlacklist.has(token)) {
+    return res.status(401).json({ 
+      success: false, 
+      message: 'Token has been revoked' 
+    });
+  }
+  
+  try {
+    const decoded = jwt.verify(token, config.jwtSecret, {
+      algorithms: ['HS256'], // Strict algorithm
+      complete: true
+    });
+    
+    // Validate token structure
+    if (!decoded.payload.id || !decoded.payload.role) {
+      throw new Error('Invalid token structure');
+    }
+    
+    req.user = decoded.payload;
+    req.token = token;
+    next();
+  } catch (err) {
+    if (err.name === 'TokenExpiredError') {
+      return res.status(401).json({ 
+        success: false, 
+        message: 'Token expired',
+        code: 'TOKEN_EXPIRED'
+      });
+    }
+    return res.status(403).json({ 
+      success: false, 
+      message: 'Invalid token' 
+    });
+  }
+}
+
+// Check if user is Admin
+export function requireAdmin(req, res, next) {
+  if (req.user.role !== 'admin') {
+    return res.status(403).json({ 
+      success: false, 
+      message: 'Admin access required' 
+    });
+  }
+  next();
+}
+
+// Check if user is Admin or Officer
+export function requireOfficer(req, res, next) {
+  if (!['admin', 'officer'].includes(req.user.role)) {
+    return res.status(403).json({ 
+      success: false, 
+      message: 'Officer or Admin access required' 
+    });
+  }
+  next();
+}
+
+// Generate JWT Token with secure options
+export function generateToken(user) {
+  const payload = { 
+    id: user.id, 
+    username: user.username, 
+    role: user.role,
+    fullName: user.full_name,
+    iat: Math.floor(Date.now() / 1000)
+  };
+  
+  return jwt.sign(payload, config.jwtSecret, {
+    algorithm: 'HS256',
+    expiresIn: config.jwtExpiresIn,
+    notBefore: 0
+  });
+}
+
+// Generate Refresh Token
+export function generateRefreshToken(user) {
+  const payload = { 
+    id: user.id, 
+    type: 'refresh',
+    iat: Math.floor(Date.now() / 1000)
+  };
+  
+  return jwt.sign(payload, config.jwtSecret, {
+    algorithm: 'HS256',
+    expiresIn: config.jwtRefreshExpiresIn
+  });
+}
+
+// Blacklist token (for logout)
+export function revokeToken(token) {
+  tokenBlacklist.add(token);
+  
+  // Auto-cleanup expired tokens every hour (memory management)
+  setTimeout(() => {
+    tokenBlacklist.delete(token);
+  }, 24 * 60 * 60 * 1000); // Remove after 24h
+}
+
+// Verify refresh token
+export function verifyRefreshToken(token) {
+  try {
+    const decoded = jwt.verify(token, config.jwtSecret, {
+      algorithms: ['HS256']
+    });
+    
+    if (decoded.type !== 'refresh') {
+      throw new Error('Invalid token type');
+    }
+    
+    return decoded;
+  } catch (err) {
+    return null;
+  }
+}

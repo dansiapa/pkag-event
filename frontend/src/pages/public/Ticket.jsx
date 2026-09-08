@@ -1,0 +1,94 @@
+import { useState, useEffect } from 'react';
+import { useParams } from 'react-router-dom';
+import { CheckCircle, Clock } from 'lucide-react';
+import { useLanguageStore } from '../../hooks/useLanguage';
+import { Navbar } from '../../components/Navbar';
+import { Loading } from '../../components/ui';
+import api from '../../utils/api';
+
+export default function Ticket() {
+  const { code } = useParams();
+  const { language, t } = useLanguageStore();
+  const [ticket, setTicket] = useState(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    api.get(`/registrations/ticket/${code}`)
+      .then(res => setTicket(res.data.data))
+      .catch(console.error)
+      .finally(() => setLoading(false));
+  }, [code]);
+
+  const formatDate = (date) => new Intl.DateTimeFormat(language === 'id' ? 'id-ID' : 'en-US', {
+    weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit'
+  }).format(new Date(date));
+
+  if (loading) return <div className="min-h-screen flex items-center justify-center"><Loading size="lg" /></div>;
+  if (!ticket) return <div className="min-h-screen flex items-center justify-center"><p>Ticket not found</p></div>;
+
+  const eventName = language === 'id' ? ticket.event_name_id : ticket.event_name_en;
+  const isCheckedIn = ticket.check_in_status === 'checked_in';
+
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-blue-600 to-indigo-600">
+      <Navbar />
+      <div className="pt-24 pb-12 px-4 flex items-center justify-center min-h-screen">
+        <div className="bg-white rounded-3xl shadow-2xl overflow-hidden max-w-md w-full animate-in">
+          {/* Header */}
+          <div className="bg-gradient-to-r from-blue-500 to-indigo-500 p-6 text-white text-center">
+            <h2 className="text-xl font-bold">{t('ticket.title')}</h2>
+            <p className="text-white/80 text-sm mt-1">{eventName}</p>
+          </div>
+
+          {/* QR Code */}
+          <div className="p-8 flex flex-col items-center border-b border-dashed">
+            {ticket.qr_code && (
+              <div className="p-4 bg-white rounded-2xl shadow-lg hover:scale-105 transition-transform">
+                <img src={ticket.qr_code} alt="QR Code" className="w-48 h-48" />
+              </div>
+            )}
+            <p className="mt-4 text-gray-500 text-sm">{t('ticket.showQR')}</p>
+          </div>
+
+          {/* Details */}
+          <div className="p-6 space-y-4">
+            <div className="flex justify-between">
+              <span className="text-gray-500">{t('ticket.code')}</span>
+              <span className="font-mono font-bold text-blue-600">{ticket.ticket_code}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-gray-500">{t('ticket.name')}</span>
+              <span className="font-medium">{ticket.full_name}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-gray-500">{t('ticket.email')}</span>
+              <span className="text-sm">{ticket.email}</span>
+            </div>
+            <div className="flex items-start justify-between">
+              <span className="text-gray-500">{t('ticket.date')}</span>
+              <span className="text-sm text-right">{formatDate(ticket.event_date)}</span>
+            </div>
+            {ticket.location && (
+              <div className="flex items-start justify-between">
+                <span className="text-gray-500">{t('ticket.location')}</span>
+                <span className="text-sm text-right">{ticket.location}</span>
+              </div>
+            )}
+            <div className="flex justify-between items-center pt-4 border-t">
+              <span className="text-gray-500">{t('ticket.status')}</span>
+              {isCheckedIn ? (
+                <span className="flex items-center gap-1 text-green-600 font-medium">
+                  <CheckCircle className="w-4 h-4" />{t('ticket.checkedIn')}
+                </span>
+              ) : (
+                <span className="flex items-center gap-1 text-blue-600 font-medium">
+                  <Clock className="w-4 h-4" />{t('ticket.confirmed')}
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

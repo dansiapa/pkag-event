@@ -1,0 +1,88 @@
+{
+  "nav": {
+    "home": "Home",
+    "events": "Events",
+    "about": "About",
+    "gallery": "Gallery",
+    "login": "Login"
+  },
+  "hero": {
+    "welcome": "Welcome to",
+    "subtitle": "An event registration platform that makes it easy for you to discover and register for exciting events",
+    "explore": "Explore Events",
+    "learnMore": "Learn More"
+  },
+  "gallery": {
+    "title": "Activity Gallery",
+    "subtitle": "Precious moments from our previous events"
+  },
+  "about": {
+    "title": "About Us",
+    "stats": {
+      "events": "Events Held",
+      "attendees": "Total Attendees",
+      "satisfaction": "Satisfaction"
+    }
+  },
+  "events": {
+    "title": "Upcoming Events",
+    "subtitle": "Find events that match your interests",
+    "register": "Register Now",
+    "details": "View Details",
+    "seatsLeft": "seats left",
+    "soldOut": "Sold Out",
+    "closed": "Registration Closed",
+    "free": "Free",
+    "date": "Date",
+    "location": "Location",
+    "noEvents": "No events available"
+  },
+  "register": {
+    "title": "Registration Form",
+    "fullName": "Full Name",
+    "email": "Email Address",
+    "phone": "Phone Number",
+    "organization": "Organization",
+    "notes": "Additional Notes",
+    "submit": "Register Now",
+    "submitting": "Processing...",
+    "success": "Registration Successful!",
+    "successMsg": "Your ticket has been sent to email",
+    "error": "Registration Failed",
+    "required": "Required",
+    "invalidEmail": "Invalid email",
+    "alreadyRegistered": "Email already registered"
+  },
+  "ticket": {
+    "title": "E-Ticket",
+    "code": "Ticket Code",
+    "name": "Name",
+    "email": "Email",
+    "event": "Event",
+    "date": "Date",
+    "location": "Location",
+    "status": "Status",
+    "confirmed": "Confirmed",
+    "checkedIn": "Checked In",
+    "download": "Download Ticket",
+    "showQR": "Show this QR code at check-in"
+  },
+  "footer": {
+    "rights": "All Rights Reserved",
+    "contact": "Contact",
+    "followUs": "Follow Us"
+  },
+  "common": {
+    "loading": "Loading...",
+    "error": "An error occurred",
+    "retry": "Retry",
+    "back": "Back",
+    "save": "Save",
+    "cancel": "Cancel",
+    "delete": "Delete",
+    "edit": "Edit",
+    "view": "View",
+    "search": "Search...",
+    "noData": "No data"
+  }
+}
