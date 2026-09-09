@@ -2,7 +2,7 @@
   "version": 2,
   "builds": [
     {
-      "src": "backend/app.js",
+      "src": "backend/api/index.js",
       "use": "@vercel/node"
     },
     {
@@ -13,19 +13,15 @@
   "routes": [
     {
       "src": "/api/(.*)",
-      "dest": "/backend/app.js"
+      "dest": "/backend/api/index.js"
     },
     {
       "src": "/health",
-      "dest": "/backend/app.js"
+      "dest": "/backend/api/index.js"
     },
     {
       "src": "/assets/(.*)",
       "dest": "/frontend/dist/assets/$1"
-    },
-    {
-      "src": "/favicon.png",
-      "dest": "/frontend/dist/favicon.png"
     },
     {
       "src": "/(.*\\.(js|css|png|jpg|svg|ico))",
