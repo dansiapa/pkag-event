@@ -1,82 +1,103 @@
 import express from 'express';
 import cors from 'cors';
-import helmet from 'helmet';
-import cookieParser from 'cookie-parser';
-
-import config from './config.js';
-import { initDatabase } from './database/db.js';
-import { sanitizeAll } from './middleware/validator.js';
-
-// Routes
-import authRoutes from './routes/auth.js';
-import eventsRoutes from './routes/events.js';
-import eventsAdminRoutes from './routes/eventsAdmin.js';
-import galleryRoutes from './routes/gallery.js';
-import registrationsRoutes from './routes/registrations.js';
-import checkinRoutes from './routes/checkin.js';
-import settingsRoutes from './routes/settings.js';
-import usersRoutes from './routes/users.js';
 
 const app = express();
 
-// Health check BEFORE any other middleware (no DB needed)
+// Health check - minimal, no dependencies
 app.get('/health', (req, res) => {
-  res.json({ status: 'ok', timestamp: new Date().toISOString(), env: process.env.NODE_ENV || 'unknown' });
+  res.json({ 
+    status: 'ok', 
+    timestamp: new Date().toISOString(),
+    node: process.version,
+    env: process.env.NODE_ENV || 'unknown',
+    hasJwtSecret: !!process.env.JWT_SECRET,
+    hasTursoUrl: !!process.env.TURSO_DATABASE_URL,
+    hasTursoToken: !!process.env.TURSO_AUTH_TOKEN
+  });
 });
 
-// Security middleware
-app.use(helmet({
-  crossOriginResourcePolicy: { policy: "cross-origin" },
-  contentSecurityPolicy: false
-}));
+// Lazy load the full app only when needed
+let fullAppLoaded = false;
+let fullApp = null;
 
-// CORS
-app.use(cors({
-  origin: true,
-  credentials: true,
-  methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization']
-}));
+const loadFullApp = async () => {
+  if (fullAppLoaded) return;
+  
+  try {
+    const helmet = (await import('helmet')).default;
+    const cookieParser = (await import('cookie-parser')).default;
+    const config = (await import('./config.js')).default;
+    const { initDatabase } = await import('./database/db.js');
+    const { sanitizeAll } = await import('./middleware/validator.js');
+    
+    // Routes
+    const authRoutes = (await import('./routes/auth.js')).default;
+    const eventsRoutes = (await import('./routes/events.js')).default;
+    const eventsAdminRoutes = (await import('./routes/eventsAdmin.js')).default;
+    const galleryRoutes = (await import('./routes/gallery.js')).default;
+    const registrationsRoutes = (await import('./routes/registrations.js')).default;
+    const checkinRoutes = (await import('./routes/checkin.js')).default;
+    const settingsRoutes = (await import('./routes/settings.js')).default;
+    const usersRoutes = (await import('./routes/users.js')).default;
 
-// Body parsing
-app.use(express.json({ limit: '1mb' }));
-app.use(express.urlencoded({ extended: true, limit: '1mb' }));
+    // Security middleware
+    app.use(helmet({
+      crossOriginResourcePolicy: { policy: "cross-origin" },
+      contentSecurityPolicy: false
+    }));
 
-// Cookie parser
-app.use(cookieParser(config.cookieSecret));
+    // CORS
+    app.use(cors({
+      origin: true,
+      credentials: true,
+      methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+      allowedHeaders: ['Content-Type', 'Authorization']
+    }));
 
-// Global input sanitization
-app.use(sanitizeAll);
+    // Body parsing
+    app.use(express.json({ limit: '1mb' }));
+    app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 
-// Database initialization
-let dbInitialized = false;
-const initDb = async () => {
-  if (!dbInitialized) {
+    // Cookie parser
+    app.use(cookieParser(config.cookieSecret));
+
+    // Global input sanitization
+    app.use(sanitizeAll);
+
+    // Initialize database
     await initDatabase();
-    dbInitialized = true;
+
+    // API Routes
+    app.use('/api/auth', authRoutes);
+    app.use('/api/events', eventsRoutes);
+    app.use('/api/events', eventsAdminRoutes);
+    app.use('/api/gallery', galleryRoutes);
+    app.use('/api/registrations', registrationsRoutes);
+    app.use('/api/checkin', checkinRoutes);
+    app.use('/api/settings', settingsRoutes);
+    app.use('/api/users', usersRoutes);
+
+    fullAppLoaded = true;
+    console.log('✅ Full app loaded');
+  } catch (err) {
+    console.error('Failed to load full app:', err);
+    throw err;
   }
 };
 
-// Middleware to ensure DB is initialized (only for API routes)
+// API routes - lazy load full app
 app.use('/api', async (req, res, next) => {
   try {
-    await initDb();
+    await loadFullApp();
     next();
   } catch (err) {
-    console.error('DB init error:', err);
-    res.status(500).json({ success: false, message: 'Database error', error: err.message });
+    res.status(500).json({ 
+      success: false, 
+      message: 'Failed to initialize app',
+      error: err.message 
+    });
   }
 });
-
-// API Routes
-app.use('/api/auth', authRoutes);
-app.use('/api/events', eventsRoutes);
-app.use('/api/events', eventsAdminRoutes);
-app.use('/api/gallery', galleryRoutes);
-app.use('/api/registrations', registrationsRoutes);
-app.use('/api/checkin', checkinRoutes);
-app.use('/api/settings', settingsRoutes);
-app.use('/api/users', usersRoutes);
 
 // 404 handler
 app.use((req, res) => {
@@ -85,11 +106,11 @@ app.use((req, res) => {
 
 // Error handler
 app.use((err, req, res, next) => {
-  console.error('Error:', err.message);
+  console.error('Error:', err);
   res.status(500).json({
     success: false,
     message: 'Server error',
-    error: process.env.NODE_ENV !== 'production' ? err.message : undefined
+    error: err.message
   });
 });
 
