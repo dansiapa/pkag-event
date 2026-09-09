@@ -2,28 +2,20 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
-import dotenv from 'dotenv';
-import { fileURLToPath } from 'url';
-import path from 'path';
 
-// Load env from backend folder
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-dotenv.config({ path: path.join(__dirname, '../backend/.env') });
-
-import config from '../backend/config.js';
-import { initDatabase } from '../backend/database/db.js';
-import { sanitizeAll } from '../backend/middleware/validator.js';
+import config from './config.js';
+import { initDatabase } from './database/db.js';
+import { sanitizeAll } from './middleware/validator.js';
 
 // Routes
-import authRoutes from '../backend/routes/auth.js';
-import eventsRoutes from '../backend/routes/events.js';
-import eventsAdminRoutes from '../backend/routes/eventsAdmin.js';
-import galleryRoutes from '../backend/routes/gallery.js';
-import registrationsRoutes from '../backend/routes/registrations.js';
-import checkinRoutes from '../backend/routes/checkin.js';
-import settingsRoutes from '../backend/routes/settings.js';
-import usersRoutes from '../backend/routes/users.js';
+import authRoutes from './routes/auth.js';
+import eventsRoutes from './routes/events.js';
+import eventsAdminRoutes from './routes/eventsAdmin.js';
+import galleryRoutes from './routes/gallery.js';
+import registrationsRoutes from './routes/registrations.js';
+import checkinRoutes from './routes/checkin.js';
+import settingsRoutes from './routes/settings.js';
+import usersRoutes from './routes/users.js';
 
 const app = express();
 

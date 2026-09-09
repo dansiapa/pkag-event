@@ -1,0 +1,173 @@
+import express from 'express';
+import bcrypt from 'bcryptjs';
+import db from '../database/db.js';
+import { generateToken, generateRefreshToken, revokeToken, verifyRefreshToken } from '../middleware/auth.js';
+import { validators } from '../middleware/validators.js';
+import { handleValidationErrors, sanitizeAll } from '../middleware/validator.js';
+import { authLimiter } from '../middleware/rateLimiter.js';
+import { sanitizeUser } from '../utils/helpers.js';
+import config from '../config.js';
+
+const router = express.Router();
+
+// Max login attempts before lockout
+const MAX_LOGIN_ATTEMPTS = 5;
+const LOCKOUT_DURATION = 15 * 60 * 1000; // 15 minutes
+
+// POST /api/auth/login
+router.post('/login', 
+  authLimiter,
+  sanitizeAll,
+  validators.login,
+  handleValidationErrors,
+  async (req, res) => {
+    try {
+      const { username, password } = req.body;
+      
+      // Get user with prepared statement (SQL injection safe)
+      const user = await db.prepare(
+        'SELECT * FROM users WHERE username = ? COLLATE NOCASE'
+      ).get(username);
+      
+      if (!user) {
+        return res.status(401).json({
+          success: false,
+          message: 'Invalid credentials'
+        });
+      }
+      
+      // Check if account is locked (skip for admin)
+      if (user.role !== 'admin' && user.locked_until && new Date(user.locked_until) > new Date()) {
+        const remainingTime = Math.ceil((new Date(user.locked_until) - new Date()) / 60000);
+        return res.status(423).json({
+          success: false,
+          message: `Account locked. Try again in ${remainingTime} minutes`
+        });
+      }
+      
+      // Check if user is active
+      if (!user.is_active) {
+        return res.status(403).json({
+          success: false,
+          message: 'Account is disabled'
+        });
+      }
+      
+      // Verify password (timing-safe comparison via bcrypt)
+      const validPassword = await bcrypt.compare(password, user.password_hash);
+      
+      if (!validPassword) {
+        // Increment login attempts (skip for admin)
+        if (user.role !== 'admin') {
+          const attempts = (user.login_attempts || 0) + 1;
+          
+          if (attempts >= MAX_LOGIN_ATTEMPTS) {
+            // Lock account
+            await db.prepare(
+              'UPDATE users SET login_attempts = ?, locked_until = ? WHERE id = ?'
+            ).run(attempts, new Date(Date.now() + LOCKOUT_DURATION).toISOString(), user.id);
+            
+            return res.status(423).json({
+              success: false,
+              message: 'Too many failed attempts. Account locked for 15 minutes'
+            });
+          }
+          
+          await db.prepare('UPDATE users SET login_attempts = ? WHERE id = ?').run(attempts, user.id);
+        }
+        
+        return res.status(401).json({
+          success: false,
+          message: 'Invalid credentials'
+        });
+      }
+      
+      // Reset login attempts on success
+      await db.prepare(
+        'UPDATE users SET login_attempts = 0, locked_until = NULL WHERE id = ?'
+      ).run(user.id);
+      
+      // Generate tokens
+      const accessToken = generateToken(user);
+      const refreshToken = generateRefreshToken(user);
+      
+      res.json({
+        success: true,
+        message: 'Login successful',
+        data: {
+          user: sanitizeUser(user),
+          accessToken,
+          refreshToken
+        }
+      });
+      
+    } catch (err) {
+      console.error('Login error:', err);
+      res.status(500).json({
+        success: false,
+        message: 'Server error'
+      });
+    }
+  }
+);
+
+// POST /api/auth/refresh
+router.post('/refresh', sanitizeAll, async (req, res) => {
+  try {
+    const { refreshToken } = req.body;
+    
+    if (!refreshToken) {
+      return res.status(400).json({
+        success: false,
+        message: 'Refresh token required'
+      });
+    }
+    
+    const decoded = verifyRefreshToken(refreshToken);
+    if (!decoded) {
+      return res.status(401).json({
+        success: false,
+        message: 'Invalid refresh token'
+      });
+    }
+    
+    const user = await db.prepare('SELECT * FROM users WHERE id = ? AND is_active = 1').get(decoded.id);
+    if (!user) {
+      return res.status(401).json({
+        success: false,
+        message: 'User not found'
+      });
+    }
+    
+    const newAccessToken = generateToken(user);
+    
+    res.json({
+      success: true,
+      data: { accessToken: newAccessToken }
+    });
+    
+  } catch (err) {
+    console.error('Refresh error:', err);
+    res.status(500).json({
+      success: false,
+      message: 'Server error'
+    });
+  }
+});
+
+// POST /api/auth/logout
+router.post('/logout', (req, res) => {
+  const authHeader = req.headers['authorization'];
+  const token = authHeader && authHeader.split(' ')[1];
+  
+  if (token) {
+    revokeToken(token);
+  }
+  
+  res.json({
+    success: true,
+    message: 'Logged out successfully'
+  });
+});
+
+export default router;

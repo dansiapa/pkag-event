@@ -24,7 +24,7 @@
       "dest": "/frontend/dist/assets/$1"
     },
     {
-      "src": "/(.*\\.(js|css|png|jpg|svg|ico))",
+      "src": "/(.*\\.(js|css|png|jpg|jpeg|svg|ico|webp|woff|woff2|ttf|eot))",
       "dest": "/frontend/dist/$1"
     },
     {
@@ -33,3 +33,4 @@
     }
   ]
 }
+

@@ -1,0 +1,167 @@
+import { createClient } from '@libsql/client';
+
+// Turso connection
+const client = createClient({
+  url: process.env.TURSO_DATABASE_URL || 'libsql://pkag-event-dansiapa.aws-ap-northeast-1.turso.io',
+  authToken: process.env.TURSO_AUTH_TOKEN || ''
+});
+
+// Wrapper to match better-sqlite3 API (synchronous-like but actually async)
+const dbWrapper = {
+  prepare: (sql) => ({
+    run: async (...params) => {
+      try {
+        const result = await client.execute({ sql, args: params });
+        return { lastInsertRowid: Number(result.lastInsertRowid) || 0, changes: result.rowsAffected };
+      } catch (e) {
+        console.error('SQL run error:', e.message, sql);
+        throw e;
+      }
+    },
+    get: async (...params) => {
+      try {
+        const result = await client.execute({ sql, args: params });
+        return result.rows[0] || undefined;
+      } catch (e) {
+        console.error('SQL get error:', e.message, sql);
+        throw e;
+      }
+    },
+    all: async (...params) => {
+      try {
+        const result = await client.execute({ sql, args: params });
+        return result.rows;
+      } catch (e) {
+        console.error('SQL all error:', e.message, sql);
+        throw e;
+      }
+    }
+  }),
+  exec: async (sql) => {
+    await client.execute(sql);
+  },
+  execute: async (sql, params = []) => {
+    return await client.execute({ sql, args: params });
+  }
+};
+
+// Schema embedded directly (for Vercel serverless compatibility)
+const schema = `
+CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT UNIQUE NOT NULL COLLATE NOCASE,
+    password_hash TEXT NOT NULL,
+    full_name TEXT NOT NULL,
+    email TEXT,
+    role TEXT DEFAULT 'officer' CHECK(role IN ('admin', 'officer')),
+    is_active INTEGER DEFAULT 1,
+    login_attempts INTEGER DEFAULT 0,
+    locked_until DATETIME,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value_id TEXT,
+    value_en TEXT,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS gallery (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title_id TEXT,
+    title_en TEXT,
+    description_id TEXT,
+    description_en TEXT,
+    image_path TEXT NOT NULL,
+    display_order INTEGER DEFAULT 0,
+    is_active INTEGER DEFAULT 1,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    slug TEXT UNIQUE NOT NULL,
+    name_id TEXT NOT NULL,
+    name_en TEXT NOT NULL,
+    description_id TEXT,
+    description_en TEXT,
+    event_date DATETIME NOT NULL,
+    event_end_date DATETIME,
+    location TEXT,
+    location_url TEXT,
+    poster_path TEXT,
+    total_tickets INTEGER DEFAULT 100,
+    available_tickets INTEGER DEFAULT 100,
+    is_active INTEGER DEFAULT 1,
+    registration_open INTEGER DEFAULT 1,
+    created_by INTEGER,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (created_by) REFERENCES users(id)
+);
+
+CREATE TABLE IF NOT EXISTS registrations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ticket_code TEXT UNIQUE NOT NULL,
+    event_id INTEGER NOT NULL,
+    full_name TEXT NOT NULL,
+    email TEXT NOT NULL,
+    phone TEXT NOT NULL,
+    organization TEXT,
+    notes TEXT,
+    ticket_count INTEGER DEFAULT 1,
+    status TEXT DEFAULT 'confirmed' CHECK(status IN ('confirmed', 'cancelled')),
+    check_in_status TEXT DEFAULT 'pending' CHECK(check_in_status IN ('pending', 'checked_in')),
+    checked_in_at DATETIME,
+    checked_in_by INTEGER,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE,
+    FOREIGN KEY (checked_in_by) REFERENCES users(id)
+);
+
+CREATE TABLE IF NOT EXISTS checkin_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    registration_id INTEGER NOT NULL,
+    officer_id INTEGER NOT NULL,
+    action TEXT NOT NULL CHECK(action IN ('check_in', 'undo')),
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (registration_id) REFERENCES registrations(id) ON DELETE CASCADE,
+    FOREIGN KEY (officer_id) REFERENCES users(id)
+);
+`;
+
+// Initialize database
+export async function initDatabase() {
+  const statements = schema
+    .replace(/--.*$/gm, '')
+    .split(/;[\s]*\n/)
+    .map(s => s.trim())
+    .filter(s => s.length > 0);
+  
+  for (const stmt of statements) {
+    try {
+      await client.execute(stmt);
+    } catch (e) {
+      if (!e.message.includes('already exists')) {
+        console.error('Schema error:', e.message);
+      }
+    }
+  }
+  
+  // Migration: Add ticket_count column if not exists
+  try {
+    await client.execute('ALTER TABLE registrations ADD COLUMN ticket_count INTEGER DEFAULT 1');
+    console.log('✅ Added ticket_count column');
+  } catch (e) {
+    // Column already exists - ignore
+  }
+  
+  console.log('✅ Database initialized (Turso)');
+}
+
+export default dbWrapper;
+
+
