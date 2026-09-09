@@ -10,9 +10,9 @@ import config from '../config.js';
 const router = express.Router();
 
 // GET /api/users - Admin: Get all users
-router.get('/', authenticateToken, requireAdmin, (req, res) => {
+router.get('/', authenticateToken, requireAdmin, async (req, res) => {
   try {
-    const users = db.prepare('SELECT * FROM users ORDER BY created_at DESC').all();
+    const users = await db.prepare('SELECT * FROM users ORDER BY created_at DESC').all();
     res.json({ success: true, data: users.map(sanitizeUser) });
   } catch (err) {
     console.error('Users fetch error:', err);
@@ -31,14 +31,14 @@ router.post('/',
     try {
       const { username, password, full_name, email, role } = req.body;
       
-      const existing = db.prepare('SELECT id FROM users WHERE username = ? COLLATE NOCASE').get(username);
+      const existing = await db.prepare('SELECT id FROM users WHERE username = ? COLLATE NOCASE').get(username);
       if (existing) {
         return res.status(400).json({ success: false, message: 'Username exists' });
       }
       
       const passwordHash = await bcrypt.hash(password, config.password.saltRounds);
       
-      const result = db.prepare(`
+      const result = await db.prepare(`
         INSERT INTO users (username, password_hash, full_name, email, role)
         VALUES (?, ?, ?, ?, ?)
       `).run(username, passwordHash, full_name, email || null, role || 'officer');
@@ -67,7 +67,7 @@ router.put('/:id',
       const { id } = req.params;
       const { full_name, email, role, is_active, password } = req.body;
       
-      const existing = db.prepare('SELECT * FROM users WHERE id = ?').get(id);
+      const existing = await db.prepare('SELECT * FROM users WHERE id = ?').get(id);
       if (!existing) {
         return res.status(404).json({ success: false, message: 'User not found' });
       }
@@ -92,7 +92,7 @@ router.put('/:id',
       updates.push('updated_at = CURRENT_TIMESTAMP');
       values.push(id);
       
-      db.prepare(`UPDATE users SET ${updates.join(', ')} WHERE id = ?`).run(...values);
+      await db.prepare(`UPDATE users SET ${updates.join(', ')} WHERE id = ?`).run(...values);
       
       res.json({ success: true, message: 'User updated' });
     } catch (err) {
@@ -108,7 +108,7 @@ router.delete('/:id',
   requireAdmin,
   validators.idParam,
   handleValidationErrors,
-  (req, res) => {
+  async (req, res) => {
     try {
       const { id } = req.params;
       
@@ -117,7 +117,7 @@ router.delete('/:id',
         return res.status(400).json({ success: false, message: 'Cannot delete yourself' });
       }
       
-      const result = db.prepare('DELETE FROM users WHERE id = ?').run(id);
+      const result = await db.prepare('DELETE FROM users WHERE id = ?').run(id);
       if (result.changes === 0) {
         return res.status(404).json({ success: false, message: 'User not found' });
       }

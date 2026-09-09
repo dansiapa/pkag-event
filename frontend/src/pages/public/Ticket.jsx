@@ -60,10 +60,22 @@ export default function Ticket() {
               <span className="text-gray-500">{t('ticket.name')}</span>
               <span className="font-medium">{ticket.full_name}</span>
             </div>
+            {ticket.phone && (
+              <div className="flex justify-between">
+                <span className="text-gray-500">No. HP</span>
+                <span className="text-sm">{ticket.phone}</span>
+              </div>
+            )}
             <div className="flex justify-between">
               <span className="text-gray-500">{t('ticket.email')}</span>
               <span className="text-sm">{ticket.email}</span>
             </div>
+            {(ticket.ticket_count || 1) > 1 && (
+              <div className="flex justify-between">
+                <span className="text-gray-500">Jumlah Tiket</span>
+                <span className="font-medium text-indigo-600">{ticket.ticket_count} orang</span>
+              </div>
+            )}
             <div className="flex items-start justify-between">
               <span className="text-gray-500">{t('ticket.date')}</span>
               <span className="text-sm text-right">{formatDate(ticket.event_date)}</span>

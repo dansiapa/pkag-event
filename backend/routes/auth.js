@@ -25,7 +25,7 @@ router.post('/login',
       const { username, password } = req.body;
       
       // Get user with prepared statement (SQL injection safe)
-      const user = db.prepare(
+      const user = await db.prepare(
         'SELECT * FROM users WHERE username = ? COLLATE NOCASE'
       ).get(username);
       
@@ -63,7 +63,7 @@ router.post('/login',
           
           if (attempts >= MAX_LOGIN_ATTEMPTS) {
             // Lock account
-            db.prepare(
+            await db.prepare(
               'UPDATE users SET login_attempts = ?, locked_until = ? WHERE id = ?'
             ).run(attempts, new Date(Date.now() + LOCKOUT_DURATION).toISOString(), user.id);
             
@@ -73,7 +73,7 @@ router.post('/login',
             });
           }
           
-          db.prepare('UPDATE users SET login_attempts = ? WHERE id = ?').run(attempts, user.id);
+          await db.prepare('UPDATE users SET login_attempts = ? WHERE id = ?').run(attempts, user.id);
         }
         
         return res.status(401).json({
@@ -83,7 +83,7 @@ router.post('/login',
       }
       
       // Reset login attempts on success
-      db.prepare(
+      await db.prepare(
         'UPDATE users SET login_attempts = 0, locked_until = NULL WHERE id = ?'
       ).run(user.id);
       
@@ -131,7 +131,7 @@ router.post('/refresh', sanitizeAll, async (req, res) => {
       });
     }
     
-    const user = db.prepare('SELECT * FROM users WHERE id = ? AND is_active = 1').get(decoded.id);
+    const user = await db.prepare('SELECT * FROM users WHERE id = ? AND is_active = 1').get(decoded.id);
     if (!user) {
       return res.status(401).json({
         success: false,

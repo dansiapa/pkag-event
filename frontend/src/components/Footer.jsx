@@ -1,43 +1,34 @@
 import { Mail, Phone, MapPin, Instagram, Youtube } from 'lucide-react';
-import { Link } from 'react-router-dom';
 import { useLanguageStore } from '../hooks/useLanguage';
 
 export function Footer({ settings = {} }) {
   const { language } = useLanguageStore();
-  const g = (key, fallback = '') => settings[key]?.[language] || settings[key]?.id || settings[key] || fallback;
+  const g = (key, fallback = '') => {
+    const val = settings[key];
+    if (!val) return fallback;
+    if (typeof val === 'string') return val;
+    if (typeof val === 'object' && val !== null) {
+      return val[language] || val.id || val.en || fallback;
+    }
+    return fallback;
+  };
 
   return (
-    <footer className="bg-[#002B5C] text-white">
-      {/* Main Footer */}
-      <div className="max-w-6xl mx-auto px-4 py-12">
-        <div className="grid md:grid-cols-4 gap-8">
-          {/* Brand */}
-          <div className="md:col-span-2">
-            <div className="flex items-center gap-3 mb-4">
-              <div className="w-10 h-10 bg-white rounded-lg flex items-center justify-center">
-                <span className="text-[#002B5C] font-bold text-lg">P</span>
-              </div>
-              <span className="font-bold text-xl">PKAG Event</span>
-            </div>
-            <p className="text-white/70 text-sm leading-relaxed max-w-sm">
-              {g('footer_description', 'Platform registrasi event resmi PKAG ASTRA. Temukan dan ikuti berbagai event menarik bersama kami.')}
+    <footer>
+      {/* Tentang Kami */}
+      <div className="bg-[#002B5C] text-white">
+        <div className="max-w-6xl mx-auto px-4 py-12">
+          <div className="max-w-3xl mx-auto text-center">
+            <span className="text-[#E31937] font-semibold text-sm uppercase tracking-wider">Tentang Kami</span>
+            <h2 className="text-3xl md:text-4xl font-bold text-white mt-2 mb-6">
+              {g('about_title', 'Tentang PKAG Event')}
+            </h2>
+            <p className="text-white/80 leading-relaxed text-lg mb-8">
+              {g('about_description', 'PKAG ASTRA Event adalah platform registrasi event yang memudahkan Anda untuk menemukan, mendaftar, dan mengelola kehadiran di berbagai acara resmi PKAG ASTRA.')}
             </p>
-          </div>
-          
-          {/* Quick Links */}
-          <div>
-            <h4 className="font-semibold text-white mb-4">Navigasi</h4>
-            <div className="space-y-3">
-              <Link to="/" className="block text-sm text-white/70 hover:text-white transition-colors">Beranda</Link>
-              <Link to="/events" className="block text-sm text-white/70 hover:text-white transition-colors">Event</Link>
-              <Link to="/gallery" className="block text-sm text-white/70 hover:text-white transition-colors">Galeri</Link>
-            </div>
-          </div>
-          
-          {/* Contact */}
-          <div>
-            <h4 className="font-semibold text-white mb-4">Kontak</h4>
-            <div className="space-y-3 text-sm text-white/70">
+            
+            {/* Contact & Social */}
+            <div className="flex flex-wrap items-center justify-center gap-6 text-sm text-white/70">
               {g('contact_email') && (
                 <a href={`mailto:${g('contact_email')}`} className="flex items-center gap-2 hover:text-white transition-colors">
                   <Mail className="w-4 h-4" />
@@ -51,8 +42,8 @@ export function Footer({ settings = {} }) {
                 </a>
               )}
               {g('contact_address') && (
-                <div className="flex items-start gap-2">
-                  <MapPin className="w-4 h-4 mt-0.5 flex-shrink-0" />
+                <div className="flex items-center gap-2">
+                  <MapPin className="w-4 h-4" />
                   <span>{g('contact_address')}</span>
                 </div>
               )}
@@ -60,7 +51,7 @@ export function Footer({ settings = {} }) {
             
             {/* Social */}
             {(g('social_instagram') || g('social_youtube')) && (
-              <div className="flex gap-2 mt-4">
+              <div className="flex justify-center gap-3 mt-6">
                 {g('social_instagram') && (
                   <a href={g('social_instagram')} target="_blank" rel="noopener noreferrer" 
                      className="w-10 h-10 rounded-lg bg-white/10 flex items-center justify-center text-white/70 hover:bg-[#E31937] hover:text-white transition-all">
@@ -80,9 +71,23 @@ export function Footer({ settings = {} }) {
       </div>
       
       {/* Bottom Bar */}
-      <div className="border-t border-white/10">
-        <div className="max-w-6xl mx-auto px-4 py-4 text-center text-sm text-white/50">
-          © {new Date().getFullYear()} {g('footer_copyright', 'PKAG ASTRA. All rights reserved.')}
+      <div className="bg-white">
+        <div className="max-w-6xl mx-auto px-4 py-6">
+          {/* Partner Logos */}
+          <div className="flex flex-col md:flex-row items-center justify-center gap-8 mb-6">
+            <a href="https://www.astra.co.id" target="_blank" rel="noopener noreferrer" className="flex items-center hover:opacity-80 transition-opacity">
+              <img src="/logo-astra.png" alt="Astra International" className="h-10 object-contain" />
+            </a>
+            <div className="hidden md:block w-px h-10 bg-gray-300"></div>
+            <a href="https://www.astra.co.id" target="_blank" rel="noopener noreferrer" className="flex items-center hover:opacity-80 transition-opacity">
+              <img src="/logo-01-indonesia.png" alt="01 Indonesia" className="h-12 object-contain" />
+            </a>
+          </div>
+          
+          {/* Copyright */}
+          <div className="text-center text-sm text-gray-500">
+            © {new Date().getFullYear()} {g('footer_copyright', 'PKAG ASTRA. All rights reserved.')}
+          </div>
         </div>
       </div>
     </footer>

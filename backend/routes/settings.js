@@ -6,12 +6,17 @@ import { handleValidationErrors, sanitizeAll } from '../middleware/validator.js'
 const router = express.Router();
 
 // GET /api/settings - Public: Get all settings
-router.get('/', (req, res) => {
+router.get('/', async (req, res) => {
   try {
-    const settings = db.prepare('SELECT * FROM settings').all();
+    const settings = await db.prepare('SELECT * FROM settings').all();
     const result = {};
     settings.forEach(s => {
-      result[s.key] = { id: s.value_id, en: s.value_en };
+      // For theme, return as simple string
+      if (s.key === 'theme') {
+        result[s.key] = s.value_id || 'default';
+      } else {
+        result[s.key] = { id: s.value_id, en: s.value_en };
+      }
     });
     res.json({ success: true, data: result });
   } catch (err) {
@@ -25,26 +30,22 @@ router.put('/',
   authenticateToken,
   requireAdmin,
   sanitizeAll,
-  (req, res) => {
+  async (req, res) => {
     try {
       const updates = req.body;
       
-      const updateStmt = db.prepare(`
-        INSERT INTO settings (key, value_id, value_en, updated_at)
-        VALUES (?, ?, ?, CURRENT_TIMESTAMP)
-        ON CONFLICT(key) DO UPDATE SET
-          value_id = excluded.value_id,
-          value_en = excluded.value_en,
-          updated_at = CURRENT_TIMESTAMP
-      `);
-      
-      db.transaction(() => {
-        for (const [key, value] of Object.entries(updates)) {
-          if (typeof value === 'object' && value !== null) {
-            updateStmt.run(key, value.id || null, value.en || null);
-          }
+      for (const [key, value] of Object.entries(updates)) {
+        if (typeof value === 'object' && value !== null) {
+          await db.prepare(`
+            INSERT INTO settings (key, value_id, value_en, updated_at)
+            VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+            ON CONFLICT(key) DO UPDATE SET
+              value_id = excluded.value_id,
+              value_en = excluded.value_en,
+              updated_at = CURRENT_TIMESTAMP
+          `).run(key, value.id || null, value.en || null);
         }
-      })();
+      }
       
       res.json({ success: true, message: 'Settings updated' });
     } catch (err) {

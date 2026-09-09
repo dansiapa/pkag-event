@@ -12,10 +12,31 @@ import config from '../config.js';
 
 const router = express.Router();
 
-// GET /api/events - Public: Get active events
-router.get('/', (req, res) => {
+// GET /api/events/stats - Public: Get statistics
+router.get('/stats', async (req, res) => {
   try {
-    const events = db.prepare(`
+    const eventsCount = await db.prepare(`SELECT COUNT(*) as count FROM events WHERE is_active = 1`).get();
+    const participantsCount = await db.prepare(`SELECT COUNT(*) as count FROM registrations`).get();
+    const locationsCount = await db.prepare(`SELECT COUNT(DISTINCT location) as count FROM events WHERE is_active = 1 AND location IS NOT NULL AND location != ''`).get();
+    
+    res.json({ 
+      success: true, 
+      data: {
+        events: eventsCount?.count || 0,
+        participants: participantsCount?.count || 0,
+        locations: locationsCount?.count || 0
+      }
+    });
+  } catch (err) {
+    console.error('Stats fetch error:', err);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+
+// GET /api/events - Public: Get active events
+router.get('/', async (req, res) => {
+  try {
+    const events = await db.prepare(`
       SELECT id, slug, name_id, name_en, description_id, description_en,
              event_date, event_end_date, location, location_url, poster_path,
              total_tickets, available_tickets, registration_open, created_at
@@ -30,10 +51,10 @@ router.get('/', (req, res) => {
 });
 
 // GET /api/events/:slug - Public: Get event by slug
-router.get('/:slug', (req, res) => {
+router.get('/:slug', async (req, res) => {
   try {
     const { slug } = req.params;
-    const event = db.prepare(`
+    const event = await db.prepare(`
       SELECT id, slug, name_id, name_en, description_id, description_en,
              event_date, event_end_date, location, location_url, poster_path,
              total_tickets, available_tickets, registration_open, created_at
@@ -51,9 +72,9 @@ router.get('/:slug', (req, res) => {
 });
 
 // GET /api/events/admin/all - Admin: Get all events
-router.get('/admin/all', authenticateToken, requireAdmin, (req, res) => {
+router.get('/admin/all', authenticateToken, requireAdmin, async (req, res) => {
   try {
-    const events = db.prepare('SELECT * FROM events ORDER BY created_at DESC').all();
+    const events = await db.prepare('SELECT * FROM events ORDER BY created_at DESC').all();
     res.json({ success: true, data: events });
   } catch (err) {
     console.error('Events admin error:', err);

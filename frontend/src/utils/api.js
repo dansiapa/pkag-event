@@ -8,6 +8,11 @@ const getBaseURL = () => {
     return import.meta.env.VITE_API_URL;
   }
   
+  // Production (Vercel, dll) - gunakan /api relative path
+  if (import.meta.env.PROD) {
+    return '/api';
+  }
+  
   // Development: gunakan origin yang sama dengan port backend
   const { protocol, hostname } = window.location;
   

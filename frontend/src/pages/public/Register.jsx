@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Check, Calendar, MapPin } from 'lucide-react';
+import { ArrowLeft, Check, Calendar, MapPin, Minus, Plus } from 'lucide-react';
 import { useLanguageStore } from '../../hooks/useLanguage';
 import { Navbar } from '../../components/Navbar';
 import { Button, Input, Loading } from '../../components/ui';
@@ -15,7 +15,7 @@ export default function Register() {
   const [submitting, setSubmitting] = useState(false);
   const [success, setSuccess] = useState(null);
   const [errors, setErrors] = useState({});
-  const [form, setForm] = useState({ full_name: '', email: '', phone: '', organization: '' });
+  const [form, setForm] = useState({ full_name: '', email: '', phone: '', organization: '', ticket_count: 1 });
 
   useEffect(() => {
     api.get(`/events/${slug}`)
@@ -29,11 +29,18 @@ export default function Register() {
     setErrors({ ...errors, [e.target.name]: '' });
   };
 
+  const adjustTicket = (delta) => {
+    const newCount = Math.min(Math.max(form.ticket_count + delta, 1), 2);
+    setForm({ ...form, ticket_count: newCount });
+  };
+
   const validate = () => {
     const errs = {};
     if (!form.full_name.trim()) errs.full_name = 'Nama wajib diisi';
     if (!form.email.trim()) errs.email = 'Email wajib diisi';
     else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) errs.email = 'Format email tidak valid';
+    if (!form.phone.trim()) errs.phone = 'Nomor HP wajib diisi';
+    else if (!/^[\d\s+()-]{10,15}$/.test(form.phone.replace(/\s/g, ''))) errs.phone = 'Format nomor HP tidak valid';
     setErrors(errs);
     return Object.keys(errs).length === 0;
   };
@@ -47,7 +54,7 @@ export default function Register() {
       if (res.data.success) setSuccess(res.data.data);
     } catch (err) {
       const msg = err.response?.data?.message || 'Gagal mendaftar';
-      if (msg.includes('already')) setErrors({ email: 'Email sudah terdaftar untuk event ini' });
+      if (msg.includes('HP') || msg.includes('phone')) setErrors({ phone: msg });
       else setErrors({ submit: msg });
     } finally {
       setSubmitting(false);
@@ -71,10 +78,15 @@ export default function Register() {
               <Check className="w-7 h-7 text-emerald-600" />
             </div>
             <h2 className="text-xl font-bold text-slate-900 mb-1">Pendaftaran Berhasil!</h2>
-            <p className="text-slate-500 mb-6">Tiket Anda sudah siap</p>
+            <p className="text-slate-500 mb-6">
+              {success.ticket_count > 1 ? `${success.ticket_count} tiket Anda sudah siap` : 'Tiket Anda sudah siap'}
+            </p>
             <div className="bg-slate-50 rounded-lg p-4 mb-6">
               <p className="text-xs text-slate-500 mb-1">Kode Tiket</p>
               <p className="font-mono text-xl font-bold text-blue-600">{success.ticket_code}</p>
+              {success.ticket_count > 1 && (
+                <p className="text-sm text-slate-500 mt-1">Berlaku untuk {success.ticket_count} orang</p>
+              )}
             </div>
             {success.qr_code && (
               <div className="mb-6">
@@ -143,12 +155,13 @@ export default function Register() {
                   placeholder="email@contoh.com"
                 />
                 <Input 
-                  label="No. Telepon" 
+                  label="No. HP" 
                   name="phone" 
                   value={form.phone} 
                   onChange={handleChange}
+                  error={errors.phone}
                   placeholder="08xxxxxxxxxx"
-                  hint="Opsional"
+                  required
                 />
                 <Input 
                   label="Organisasi / Instansi" 
@@ -158,6 +171,33 @@ export default function Register() {
                   placeholder="Nama organisasi atau instansi"
                   hint="Opsional"
                 />
+                
+                {/* Ticket Count */}
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 mb-2">Jumlah Tiket</label>
+                  <div className="flex items-center gap-4">
+                    <button
+                      type="button"
+                      onClick={() => adjustTicket(-1)}
+                      disabled={form.ticket_count <= 1}
+                      className="w-10 h-10 rounded-lg border border-slate-200 flex items-center justify-center hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      <Minus className="w-4 h-4" />
+                    </button>
+                    <span className="text-xl font-semibold w-8 text-center">{form.ticket_count}</span>
+                    <button
+                      type="button"
+                      onClick={() => adjustTicket(1)}
+                      disabled={form.ticket_count >= 2}
+                      className="w-10 h-10 rounded-lg border border-slate-200 flex items-center justify-center hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      <Plus className="w-4 h-4" />
+                    </button>
+                    <span className="text-sm text-slate-500">
+                      {language === 'id' ? 'Maks. 2 tiket per orang' : 'Max. 2 tickets per person'}
+                    </span>
+                  </div>
+                </div>
                 
                 {errors.submit && (
                   <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-red-600 text-sm">

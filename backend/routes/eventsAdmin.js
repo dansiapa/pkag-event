@@ -27,13 +27,13 @@ router.post('/',
       }
       
       let slug = generateSlug(name_en);
-      const existing = db.prepare('SELECT id FROM events WHERE slug = ?').get(slug);
+      const existing = await db.prepare('SELECT id FROM events WHERE slug = ?').get(slug);
       if (existing) slug = `${slug}-${Date.now()}`;
       
       const posterPath = req.file ? `/uploads/events/${req.file.filename}` : null;
       const tickets = parseInt(total_tickets) || 100;
       
-      const result = db.prepare(`
+      const result = await db.prepare(`
         INSERT INTO events (slug, name_id, name_en, description_id, description_en,
           event_date, event_end_date, location, location_url, poster_path,
           total_tickets, available_tickets, created_by)
@@ -52,10 +52,10 @@ router.post('/',
 
 // PUT /api/events/:id - Admin: Update event
 router.put('/:id', authenticateToken, requireAdmin, validators.idParam, handleValidationErrors, sanitizeAll,
-  (req, res) => {
+  async (req, res) => {
     try {
       const { id } = req.params;
-      const existing = db.prepare('SELECT * FROM events WHERE id = ?').get(id);
+      const existing = await db.prepare('SELECT * FROM events WHERE id = ?').get(id);
       if (!existing) return res.status(404).json({ success: false, message: 'Event not found' });
       
       const fields = ['name_id', 'name_en', 'description_id', 'description_en',
@@ -72,7 +72,7 @@ router.put('/:id', authenticateToken, requireAdmin, validators.idParam, handleVa
       
       setClause.push('updated_at = CURRENT_TIMESTAMP');
       values.push(id);
-      db.prepare(`UPDATE events SET ${setClause.join(', ')} WHERE id = ?`).run(...values);
+      await db.prepare(`UPDATE events SET ${setClause.join(', ')} WHERE id = ?`).run(...values);
       
       res.json({ success: true, message: 'Event updated' });
     } catch (err) {
@@ -84,17 +84,17 @@ router.put('/:id', authenticateToken, requireAdmin, validators.idParam, handleVa
 
 // DELETE /api/events/:id
 router.delete('/:id', authenticateToken, requireAdmin, validators.idParam, handleValidationErrors,
-  (req, res) => {
+  async (req, res) => {
     try {
       const { id } = req.params;
-      const event = db.prepare('SELECT poster_path FROM events WHERE id = ?').get(id);
+      const event = await db.prepare('SELECT poster_path FROM events WHERE id = ?').get(id);
       if (!event) return res.status(404).json({ success: false, message: 'Event not found' });
       
       if (event.poster_path) {
         const filePath = path.join(config.uploadPath, event.poster_path.replace('/uploads/', ''));
         if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
       }
-      db.prepare('DELETE FROM events WHERE id = ?').run(id);
+      await db.prepare('DELETE FROM events WHERE id = ?').run(id);
       
       res.json({ success: true, message: 'Event deleted' });
     } catch (err) {

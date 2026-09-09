@@ -7,7 +7,8 @@ const tokenBlacklist = new Set();
 // Verify JWT Token Middleware
 export function authenticateToken(req, res, next) {
   const authHeader = req.headers['authorization'];
-  const token = authHeader && authHeader.split(' ')[1];
+  // Support token from header OR query string (for file downloads)
+  const token = (authHeader && authHeader.split(' ')[1]) || req.query.token;
   
   if (!token) {
     return res.status(401).json({ 

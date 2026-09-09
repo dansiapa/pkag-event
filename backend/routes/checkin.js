@@ -12,11 +12,11 @@ router.post('/:eventId/:code',
   requireOfficer,
   validators.ticketCode,
   handleValidationErrors,
-  (req, res) => {
+  async (req, res) => {
     try {
       const { eventId, code } = req.params;
       
-      const registration = db.prepare(`
+      const registration = await db.prepare(`
         SELECT r.*, e.name_id, e.name_en, e.event_date
         FROM registrations r
         JOIN events e ON r.event_id = e.id
@@ -69,18 +69,16 @@ router.post('/:eventId/:code',
       // Perform check-in
       const now = new Date().toISOString();
       
-      db.transaction(() => {
-        db.prepare(`
-          UPDATE registrations 
-          SET check_in_status = 'checked_in', checked_in_at = ?, checked_in_by = ?
-          WHERE id = ?
-        `).run(now, req.user.id, registration.id);
-        
-        db.prepare(`
-          INSERT INTO checkin_logs (registration_id, officer_id, action)
-          VALUES (?, ?, 'check_in')
-        `).run(registration.id, req.user.id);
-      })();
+      await db.prepare(`
+        UPDATE registrations 
+        SET check_in_status = 'checked_in', checked_in_at = ?, checked_in_by = ?
+        WHERE id = ?
+      `).run(now, req.user.id, registration.id);
+      
+      await db.prepare(`
+        INSERT INTO checkin_logs (registration_id, officer_id, action)
+        VALUES (?, ?, 'check_in')
+      `).run(registration.id, req.user.id);
       
       res.json({
         success: true,
@@ -108,11 +106,11 @@ router.post('/undo/:eventId/:code',
   requireOfficer,
   validators.ticketCode,
   handleValidationErrors,
-  (req, res) => {
+  async (req, res) => {
     try {
       const { eventId, code } = req.params;
       
-      const registration = db.prepare(`
+      const registration = await db.prepare(`
         SELECT * FROM registrations WHERE ticket_code = ?
       `).get(code);
       
@@ -128,18 +126,16 @@ router.post('/undo/:eventId/:code',
         return res.status(400).json({ success: false, message: 'Belum check-in' });
       }
       
-      db.transaction(() => {
-        db.prepare(`
-          UPDATE registrations 
-          SET check_in_status = 'pending', checked_in_at = NULL, checked_in_by = NULL
-          WHERE id = ?
-        `).run(registration.id);
-        
-        db.prepare(`
-          INSERT INTO checkin_logs (registration_id, officer_id, action)
-          VALUES (?, ?, 'undo')
-        `).run(registration.id, req.user.id);
-      })();
+      await db.prepare(`
+        UPDATE registrations 
+        SET check_in_status = 'pending', checked_in_at = NULL, checked_in_by = NULL
+        WHERE id = ?
+      `).run(registration.id);
+      
+      await db.prepare(`
+        INSERT INTO checkin_logs (registration_id, officer_id, action)
+        VALUES (?, ?, 'undo')
+      `).run(registration.id, req.user.id);
       
       res.json({ success: true, message: 'Check-in dibatalkan' });
     } catch (err) {
@@ -150,11 +146,11 @@ router.post('/undo/:eventId/:code',
 );
 
 // GET /api/checkin/stats/:eventId - Officer: Get check-in stats
-router.get('/stats/:eventId', authenticateToken, requireOfficer, (req, res) => {
+router.get('/stats/:eventId', authenticateToken, requireOfficer, async (req, res) => {
   try {
     const { eventId } = req.params;
     
-    const stats = db.prepare(`
+    const stats = await db.prepare(`
       SELECT 
         COUNT(*) as total,
         SUM(CASE WHEN check_in_status = 'checked_in' THEN 1 ELSE 0 END) as checked_in,
@@ -163,7 +159,7 @@ router.get('/stats/:eventId', authenticateToken, requireOfficer, (req, res) => {
       WHERE event_id = ? AND status = 'confirmed'
     `).get(eventId);
     
-    const recent = db.prepare(`
+    const recent = await db.prepare(`
       SELECT r.full_name, r.checked_in_at, u.full_name as officer_name
       FROM registrations r
       LEFT JOIN users u ON r.checked_in_by = u.id

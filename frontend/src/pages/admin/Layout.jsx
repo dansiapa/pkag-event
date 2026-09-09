@@ -1,13 +1,15 @@
 import { useState } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { LayoutDashboard, Calendar, Image, Users, Settings, LogOut, Menu, X, QrCode } from 'lucide-react';
+import { LayoutDashboard, Calendar, Image, Users, Settings, LogOut, Menu, X, QrCode, ClipboardList, Palette } from 'lucide-react';
 import { useAuthStore } from '../../hooks/useAuth';
 
 const menuItems = [
   { path: '/admin', icon: LayoutDashboard, label: 'Dashboard' },
   { path: '/admin/events', icon: Calendar, label: 'Event' },
+  { path: '/admin/registrations', icon: ClipboardList, label: 'Pendaftaran' },
   { path: '/admin/gallery', icon: Image, label: 'Galeri' },
   { path: '/admin/users', icon: Users, label: 'Pengguna' },
+  { path: '/admin/theme', icon: Palette, label: 'Tema' },
   { path: '/admin/settings', icon: Settings, label: 'Pengaturan' },
 ];
 

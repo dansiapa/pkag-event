@@ -25,8 +25,25 @@ const __dirname = path.dirname(__filename);
 
 const app = express();
 
-// Initialize database async
-await initDatabase();
+// Database initialization promise
+let dbInitialized = false;
+const initDb = async () => {
+  if (!dbInitialized) {
+    await initDatabase();
+    dbInitialized = true;
+  }
+};
+
+// Middleware to ensure DB is initialized
+app.use(async (req, res, next) => {
+  try {
+    await initDb();
+    next();
+  } catch (err) {
+    console.error('DB init error:', err);
+    res.status(500).json({ success: false, message: 'Database error' });
+  }
+});
 
 // Security middleware
 app.use(helmet({
@@ -116,10 +133,12 @@ app.use((err, req, res, next) => {
   });
 });
 
-// Start server
-app.listen(config.port, '0.0.0.0', () => {
-  console.log(`🚀 PKAG Event API running on port ${config.port}`);
-  console.log(`📁 Environment: ${config.nodeEnv}`);
-});
+// Start server only if not in Vercel
+if (!process.env.VERCEL) {
+  app.listen(config.port, '0.0.0.0', () => {
+    console.log(`🚀 PKAG Event API running on port ${config.port}`);
+    console.log(`📁 Environment: ${config.nodeEnv}`);
+  });
+}
 
 export default app;

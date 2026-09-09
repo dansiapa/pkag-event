@@ -57,9 +57,9 @@ export const validators = {
       .isEmail().withMessage('Invalid email')
       .normalizeEmail(),
     body('phone')
-      .optional()
       .trim()
-      .matches(/^[\d\s+()-]{8,20}$/).withMessage('Invalid phone'),
+      .notEmpty().withMessage('Nomor HP wajib diisi')
+      .matches(/^[\d\s+()-]{10,20}$/).withMessage('Format nomor HP tidak valid'),
     body('organization')
       .optional()
       .trim()
@@ -67,7 +67,10 @@ export const validators = {
     body('notes')
       .optional()
       .trim()
-      .isLength({ max: config.validation.maxTextLength })
+      .isLength({ max: config.validation.maxTextLength }),
+    body('ticket_count')
+      .optional()
+      .isInt({ min: 1, max: 2 }).withMessage('Jumlah tiket 1-2')
   ],
   
   // ID param

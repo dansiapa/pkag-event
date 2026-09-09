@@ -19,6 +19,8 @@ import AdminEvents from './pages/admin/Events';
 import AdminGallery from './pages/admin/Gallery';
 import AdminUsers from './pages/admin/Users';
 import AdminSettings from './pages/admin/Settings';
+import AdminRegistrations from './pages/admin/Registrations';
+import ThemeSettings from './pages/admin/ThemeSettings';
 
 // Officer pages
 import Scanner from './pages/officer/Scanner';
@@ -52,9 +54,11 @@ export default function App() {
         <Route path="/admin" element={<ProtectedRoute><AdminLayout /></ProtectedRoute>}>
           <Route index element={<Dashboard />} />
           <Route path="events" element={<AdminEvents />} />
+          <Route path="registrations" element={<AdminRegistrations />} />
           <Route path="gallery" element={<AdminGallery />} />
           <Route path="users" element={<ProtectedRoute requireAdmin><AdminUsers /></ProtectedRoute>} />
           <Route path="settings" element={<ProtectedRoute requireAdmin><AdminSettings /></ProtectedRoute>} />
+          <Route path="theme" element={<ProtectedRoute requireAdmin><ThemeSettings /></ProtectedRoute>} />
         </Route>
         
         {/* Officer Routes */}

@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { useLocation } from 'react-router-dom';
 import { Menu, X } from 'lucide-react';
 import { useLanguageStore } from '../hooks/useLanguage';
 
@@ -16,12 +16,12 @@ export function Navbar() {
   }, []);
 
   const links = [
-    { to: '/', label: 'Beranda' },
-    { to: '/events', label: 'Event' },
-    { to: '/gallery', label: 'Galeri' },
+    { to: '#beranda', label: 'Beranda' },
+    { to: '#event', label: 'Event' },
+    { to: '#galeri', label: 'Galeri' },
   ];
 
-  const isActive = (path) => location.pathname === path;
+  const isActive = (path) => location.hash === path || (path === '#beranda' && location.hash === '');
 
   return (
     <nav className={`sticky top-0 z-50 transition-all duration-300 ${scrolled ? 'bg-[#002B5C] shadow-lg' : 'bg-[#002B5C]'}`}>
@@ -30,19 +30,19 @@ export function Navbar() {
       
       <div className="max-w-6xl mx-auto px-4">
         <div className="flex items-center justify-between h-16">
-          <Link to="/" className="flex items-center gap-3">
-            <div className="w-10 h-10 bg-white rounded-lg flex items-center justify-center">
-              <span className="text-[#002B5C] font-bold text-lg">P</span>
+          <a href="#beranda" className="flex items-center gap-3">
+            <div className="bg-white rounded-lg p-1.5 shadow-md">
+              <img src="/pkag-logo.png" alt="PKAG" className="w-8 h-8 object-contain" />
             </div>
             <span className="font-bold text-white text-lg tracking-tight">PKAG Event</span>
-          </Link>
+          </a>
 
           {/* Desktop */}
           <div className="hidden md:flex items-center gap-1">
             {links.map((link) => (
-              <Link
+              <a
                 key={link.to}
-                to={link.to}
+                href={link.to}
                 className={`px-4 py-2 rounded-lg text-sm font-medium transition-all duration-200 ${
                   isActive(link.to) 
                     ? 'bg-white/20 text-white' 
@@ -50,7 +50,7 @@ export function Navbar() {
                 }`}
               >
                 {link.label}
-              </Link>
+              </a>
             ))}
             <div className="ml-4 pl-4 border-l border-white/20">
               <select
@@ -78,9 +78,9 @@ export function Navbar() {
           <div className="md:hidden py-4 border-t border-white/10 animate-slide-down">
             <div className="flex flex-col gap-1">
               {links.map((link) => (
-                <Link
+                <a
                   key={link.to}
-                  to={link.to}
+                  href={link.to}
                   onClick={() => setMobileOpen(false)}
                   className={`px-4 py-3 rounded-lg text-sm font-medium ${
                     isActive(link.to) 
@@ -89,7 +89,7 @@ export function Navbar() {
                   }`}
                 >
                   {link.label}
-                </Link>
+                </a>
               ))}
               <div className="px-4 pt-3 mt-2 border-t border-white/10">
                 <select

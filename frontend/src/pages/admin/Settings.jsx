@@ -25,6 +25,7 @@ const defaultSettings = {
   contact_email: { id: '', en: '' },
   contact_phone: { id: '', en: '' },
   contact_address: { id: '', en: '' },
+  theme: { id: 'default', en: '' },
 };
 
 export default function AdminSettings() {

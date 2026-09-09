@@ -12,9 +12,9 @@ import config from '../config.js';
 const router = express.Router();
 
 // GET /api/gallery - Public: Get all active gallery items
-router.get('/', (req, res) => {
+router.get('/', async (req, res) => {
   try {
-    const items = db.prepare(`
+    const items = await db.prepare(`
       SELECT id, title_id, title_en, description_id, description_en, 
              image_path, display_order, created_at
       FROM gallery 
@@ -33,9 +33,9 @@ router.get('/', (req, res) => {
 });
 
 // GET /api/gallery/admin - Admin: Get all gallery items
-router.get('/admin', authenticateToken, requireAdmin, (req, res) => {
+router.get('/admin', authenticateToken, requireAdmin, async (req, res) => {
   try {
-    const items = db.prepare(`
+    const items = await db.prepare(`
       SELECT * FROM gallery ORDER BY display_order ASC, created_at DESC
     `).all();
     
@@ -70,7 +70,7 @@ router.post('/',
       const { title_id, title_en, description_id, description_en, display_order } = req.body;
       const imagePath = `/uploads/gallery/${req.file.filename}`;
       
-      const result = db.prepare(`
+      const result = await db.prepare(`
         INSERT INTO gallery (title_id, title_en, description_id, description_en, image_path, display_order)
         VALUES (?, ?, ?, ?, ?, ?)
       `).run(
@@ -101,17 +101,17 @@ router.put('/:id',
   validators.idParam,
   handleValidationErrors,
   sanitizeAll,
-  (req, res) => {
+  async (req, res) => {
     try {
       const { id } = req.params;
       const { title_id, title_en, description_id, description_en, display_order, is_active } = req.body;
       
-      const existing = db.prepare('SELECT * FROM gallery WHERE id = ?').get(id);
+      const existing = await db.prepare('SELECT * FROM gallery WHERE id = ?').get(id);
       if (!existing) {
         return res.status(404).json({ success: false, message: 'Gallery item not found' });
       }
       
-      db.prepare(`
+      await db.prepare(`
         UPDATE gallery 
         SET title_id = ?, title_en = ?, description_id = ?, description_en = ?,
             display_order = ?, is_active = ?, updated_at = CURRENT_TIMESTAMP
@@ -140,11 +140,11 @@ router.delete('/:id',
   requireAdmin,
   validators.idParam,
   handleValidationErrors,
-  (req, res) => {
+  async (req, res) => {
     try {
       const { id } = req.params;
       
-      const item = db.prepare('SELECT image_path FROM gallery WHERE id = ?').get(id);
+      const item = await db.prepare('SELECT image_path FROM gallery WHERE id = ?').get(id);
       if (!item) {
         return res.status(404).json({ success: false, message: 'Gallery item not found' });
       }
@@ -155,7 +155,7 @@ router.delete('/:id',
         fs.unlinkSync(filePath);
       }
       
-      db.prepare('DELETE FROM gallery WHERE id = ?').run(id);
+      await db.prepare('DELETE FROM gallery WHERE id = ?').run(id);
       
       res.json({ success: true, message: 'Gallery item deleted' });
     } catch (err) {

@@ -178,7 +178,7 @@ export default function Scanner() {
             className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
           >
             <option value="">-- Pilih Event --</option>
-            {events.map(e => <option key={e.id} value={e.id}>{e.title}</option>)}
+            {events.map(e => <option key={e.id} value={e.id}>{e.name_id || e.name_en}</option>)}
           </select>
           
           {stats && (
