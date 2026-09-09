@@ -1,16 +1,13 @@
-import initSqlJs from 'sql.js';
+import { createClient } from '@libsql/client';
 import bcrypt from 'bcryptjs';
-import fs from 'fs';
-import path from 'path';
-import { fileURLToPath } from 'url';
+import dotenv from 'dotenv';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const dbPath = path.join(__dirname, 'database', 'pkag-event.db');
+dotenv.config();
 
-const SQL = await initSqlJs();
-const buffer = fs.readFileSync(dbPath);
-const db = new SQL.Database(buffer);
+const client = createClient({
+  url: process.env.TURSO_DATABASE_URL,
+  authToken: process.env.TURSO_AUTH_TOKEN
+});
 
 // Admin credentials
 const email = 'pkag@astra.co.id';
@@ -19,26 +16,36 @@ const fullName = 'Administrator PKAG';
 const password = 'Pkag2026Astra';
 const hash = bcrypt.hashSync(password, 12);
 
-// Check hash
+console.log('Creating admin user...');
 console.log('Password:', password);
-console.log('Hash:', hash);
-console.log('Verify:', bcrypt.compareSync(password, hash));
+console.log('Verify hash:', bcrypt.compareSync(password, hash));
 
-// Delete old and insert new
-db.run("DELETE FROM users WHERE username = ?", [username]);
-db.run(`
-  INSERT INTO users (username, password_hash, full_name, email, role, login_attempts)
-  VALUES (?, ?, ?, ?, 'admin', 0)
-`, [username, hash, fullName, email]);
+try {
+  // Delete old admin if exists
+  await client.execute({
+    sql: "DELETE FROM users WHERE username = ?",
+    args: [username]
+  });
 
-// Verify insert
-const result = db.exec("SELECT username, password_hash FROM users WHERE username = ?", [username]);
-console.log('DB Record:', result);
+  // Insert new admin
+  await client.execute({
+    sql: `INSERT INTO users (username, password_hash, full_name, email, role, login_attempts)
+          VALUES (?, ?, ?, ?, 'admin', 0)`,
+    args: [username, hash, fullName, email]
+  });
 
-const data = db.export();
-fs.writeFileSync(dbPath, Buffer.from(data));
+  // Verify insert
+  const result = await client.execute({
+    sql: "SELECT id, username, role FROM users WHERE username = ?",
+    args: [username]
+  });
+  console.log('DB Record:', result.rows[0]);
 
-console.log('\n✅ Admin created!');
-console.log('   Username: adminpkag');
-console.log('   Password: Pkag2026Astra');
+  console.log('\n✅ Admin created!');
+  console.log('   Username: adminpkag');
+  console.log('   Password: Pkag2026Astra');
+} catch (err) {
+  console.error('Error:', err.message);
+}
+
 process.exit(0);
