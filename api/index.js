@@ -19,24 +19,9 @@ import usersRoutes from './routes/users.js';
 
 const app = express();
 
-// Database initialization
-let dbInitialized = false;
-const initDb = async () => {
-  if (!dbInitialized) {
-    await initDatabase();
-    dbInitialized = true;
-  }
-};
-
-// Middleware to ensure DB is initialized
-app.use(async (req, res, next) => {
-  try {
-    await initDb();
-    next();
-  } catch (err) {
-    console.error('DB init error:', err);
-    res.status(500).json({ success: false, message: 'Database error' });
-  }
+// Health check BEFORE any other middleware (no DB needed)
+app.get('/health', (req, res) => {
+  res.json({ status: 'ok', timestamp: new Date().toISOString(), env: process.env.NODE_ENV || 'unknown' });
 });
 
 // Security middleware
@@ -63,9 +48,24 @@ app.use(cookieParser(config.cookieSecret));
 // Global input sanitization
 app.use(sanitizeAll);
 
-// Health check
-app.get('/health', (req, res) => {
-  res.json({ status: 'ok', timestamp: new Date().toISOString() });
+// Database initialization
+let dbInitialized = false;
+const initDb = async () => {
+  if (!dbInitialized) {
+    await initDatabase();
+    dbInitialized = true;
+  }
+};
+
+// Middleware to ensure DB is initialized (only for API routes)
+app.use('/api', async (req, res, next) => {
+  try {
+    await initDb();
+    next();
+  } catch (err) {
+    console.error('DB init error:', err);
+    res.status(500).json({ success: false, message: 'Database error', error: err.message });
+  }
 });
 
 // API Routes
@@ -88,7 +88,8 @@ app.use((err, req, res, next) => {
   console.error('Error:', err.message);
   res.status(500).json({
     success: false,
-    message: 'Server error'
+    message: 'Server error',
+    error: process.env.NODE_ENV !== 'production' ? err.message : undefined
   });
 });
 
