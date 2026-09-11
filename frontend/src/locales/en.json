@@ -12,9 +12,18 @@
     "explore": "Explore Events",
     "learnMore": "Learn More"
   },
+  "countdown": {
+    "upcoming": "Upcoming Event",
+    "days": "Days",
+    "hours": "Hours",
+    "minutes": "Minutes",
+    "seconds": "Seconds"
+  },
   "gallery": {
     "title": "Activity Gallery",
-    "subtitle": "Precious moments from our previous events"
+    "subtitle": "Precious moments from our previous events",
+    "documentation": "Documentation",
+    "empty": "No photos in gallery yet"
   },
   "about": {
     "title": "About Us",
@@ -27,6 +36,8 @@
   "events": {
     "title": "Upcoming Events",
     "subtitle": "Find events that match your interests",
+    "latest": "Latest Events",
+    "upcoming": "Upcoming Events",
     "register": "Register Now",
     "details": "View Details",
     "seatsLeft": "seats left",
@@ -35,7 +46,8 @@
     "free": "Free",
     "date": "Date",
     "location": "Location",
-    "noEvents": "No events available"
+    "noEvents": "No events available",
+    "empty": "No upcoming events"
   },
   "register": {
     "title": "Registration Form",
@@ -51,7 +63,8 @@
     "error": "Registration Failed",
     "required": "Required",
     "invalidEmail": "Invalid email",
-    "alreadyRegistered": "Email already registered"
+    "alreadyRegistered": "Email already registered",
+    "ticketCount": "Number of Tickets"
   },
   "ticket": {
     "title": "E-Ticket",
@@ -83,6 +96,13 @@
     "edit": "Edit",
     "view": "View",
     "search": "Search...",
-    "noData": "No data"
+    "noData": "No data",
+    "submit": "Submit",
+    "select": "Select..."
+  },
+  "form": {
+    "notFound": "Form Not Found",
+    "success": "Success!",
+    "submit": "Submit"
   }
 }

@@ -10,6 +10,7 @@ import EventDetail from './pages/public/EventDetail';
 import Register from './pages/public/Register';
 import Ticket from './pages/public/Ticket';
 import Gallery from './pages/public/Gallery';
+import FormPage from './pages/public/FormPage';
 
 // Admin pages
 import AdminLogin from './pages/admin/Login';
@@ -21,6 +22,7 @@ import AdminUsers from './pages/admin/Users';
 import AdminSettings from './pages/admin/Settings';
 import AdminRegistrations from './pages/admin/Registrations';
 import ThemeSettings from './pages/admin/ThemeSettings';
+import AdminForms from './pages/admin/Forms';
 
 // Officer pages
 import Scanner from './pages/officer/Scanner';
@@ -48,6 +50,7 @@ export default function App() {
         <Route path="/events/:slug/register" element={<Register />} />
         <Route path="/ticket/:code" element={<Ticket />} />
         <Route path="/gallery" element={<Gallery />} />
+        <Route path="/form/:slug" element={<FormPage />} />
         
         {/* Admin Routes */}
         <Route path="/admin/login" element={<AdminLogin />} />
@@ -59,6 +62,7 @@ export default function App() {
           <Route path="users" element={<ProtectedRoute requireAdmin><AdminUsers /></ProtectedRoute>} />
           <Route path="settings" element={<ProtectedRoute requireAdmin><AdminSettings /></ProtectedRoute>} />
           <Route path="theme" element={<ProtectedRoute requireAdmin><ThemeSettings /></ProtectedRoute>} />
+          <Route path="forms" element={<ProtectedRoute requireAdmin><AdminForms /></ProtectedRoute>} />
         </Route>
         
         {/* Officer Routes */}

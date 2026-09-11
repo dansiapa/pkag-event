@@ -1,0 +1,152 @@
+import { useState, useEffect } from 'react';
+import { Plus, Edit, Trash2, Eye, FileText, Copy, BarChart } from 'lucide-react';
+import { Card, Button, Modal, Input, Loading, toast } from '../../components/ui';
+import api from '../../utils/api';
+
+const fieldTypes = [
+  { value: 'text', label: 'Text' }, { value: 'textarea', label: 'Text Area' },
+  { value: 'email', label: 'Email' }, { value: 'number', label: 'Number' },
+  { value: 'date', label: 'Date' }, { value: 'select', label: 'Dropdown' },
+  { value: 'radio', label: 'Radio' }, { value: 'checkbox', label: 'Checkbox' },
+  { value: 'rating', label: 'Rating' }, { value: 'heading', label: 'Heading' },
+];
+
+const emptyForm = { title_id: '', title_en: '', description_id: '', description_en: '', is_public: true, allow_multiple: false, fields: [] };
+const emptyField = { field_type: 'text', label_id: '', label_en: '', options: [], is_required: false };
+
+export default function AdminForms() {
+  const [forms, setForms] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [showModal, setShowModal] = useState(false);
+  const [showResponses, setShowResponses] = useState(null);
+  const [responses, setResponses] = useState({ responses: [], fields: [] });
+  const [editingForm, setEditingForm] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [form, setForm] = useState(emptyForm);
+
+  const fetchForms = () => api.get('/forms').then(r => setForms(r.data.data || [])).catch(() => toast.error('Gagal memuat')).finally(() => setLoading(false));
+  useEffect(() => { fetchForms(); }, []);
+
+  const handleEdit = async (f) => {
+    const res = await api.get(`/forms/admin/${f.id}`);
+    setForm({ ...res.data.data, fields: res.data.data.fields || [] });
+    setEditingForm(f); setShowModal(true);
+  };
+
+  const handleViewResponses = async (f) => {
+    const res = await api.get(`/forms/${f.id}/responses`);
+    setResponses(res.data.data); setShowResponses(f);
+  };
+
+  const addField = () => setForm(p => ({ ...p, fields: [...p.fields, { ...emptyField }] }));
+  const updateField = (i, k, v) => setForm(p => { const f = [...p.fields]; f[i] = { ...f[i], [k]: v }; return { ...p, fields: f }; });
+  const removeField = (i) => setForm(p => ({ ...p, fields: p.fields.filter((_, x) => x !== i) }));
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (!form.title_id || !form.title_en) { toast.error('Judul wajib diisi'); return; }
+    setSaving(true);
+    try {
+      editingForm ? await api.put(`/forms/${editingForm.id}`, form) : await api.post('/forms', form);
+      toast.success('Berhasil'); setShowModal(false); setForm(emptyForm); setEditingForm(null); fetchForms();
+    } catch (err) { toast.error(err.response?.data?.message || 'Gagal'); }
+    finally { setSaving(false); }
+  };
+
+  const handleDelete = async (id) => {
+    if (!confirm('Hapus form ini?')) return;
+    await api.delete(`/forms/${id}`); toast.success('Dihapus'); fetchForms();
+  };
+
+  const copyLink = (slug) => { navigator.clipboard.writeText(`${window.location.origin}/form/${slug}`); toast.success('Link disalin'); };
+
+  if (loading) return <div className="flex justify-center py-20"><Loading size="lg" /></div>;
+
+  return (
+    <div className="animate-in">
+      <div className="flex items-center justify-between mb-6">
+        <h1 className="text-2xl font-bold">Dynamic Forms</h1>
+        <Button onClick={() => { setForm(emptyForm); setEditingForm(null); setShowModal(true); }}><Plus className="w-4 h-4 mr-2" />Buat Form</Button>
+      </div>
+
+      {forms.length === 0 ? (
+        <Card className="p-12 text-center text-gray-500"><FileText className="w-12 h-12 mx-auto mb-4 opacity-50" /><p>Belum ada form.</p></Card>
+      ) : (
+        <div className="grid gap-4">{forms.map(f => (
+          <Card key={f.id} className="p-4 flex items-center justify-between">
+            <div><h3 className="font-semibold">{f.title_id}</h3><p className="text-sm text-gray-500">{f.field_count} fields · {f.response_count} responses</p></div>
+            <div className="flex gap-2">
+              <Button variant="secondary" size="sm" onClick={() => copyLink(f.slug)}><Copy className="w-4 h-4" /></Button>
+              <Button variant="secondary" size="sm" onClick={() => handleViewResponses(f)}><BarChart className="w-4 h-4" /></Button>
+              <Button variant="secondary" size="sm" onClick={() => window.open(`/form/${f.slug}`, '_blank')}><Eye className="w-4 h-4" /></Button>
+              <Button variant="secondary" size="sm" onClick={() => handleEdit(f)}><Edit className="w-4 h-4" /></Button>
+              <Button variant="danger" size="sm" onClick={() => handleDelete(f.id)}><Trash2 className="w-4 h-4" /></Button>
+            </div>
+          </Card>
+        ))}</div>
+      )}
+
+      <FormModal show={showModal} onClose={() => setShowModal(false)} form={form} setForm={setForm} onSubmit={handleSubmit} saving={saving} editing={!!editingForm} fieldTypes={fieldTypes} addField={addField} updateField={updateField} removeField={removeField} />
+      <ResponsesModal show={!!showResponses} onClose={() => setShowResponses(null)} title={showResponses?.title_id} responses={responses} />
+    </div>
+  );
+}
+
+function FormModal({ show, onClose, form, setForm, onSubmit, saving, editing, fieldTypes, addField, updateField, removeField }) {
+  if (!show) return null;
+  return (
+    <Modal isOpen={show} onClose={onClose} title={editing ? 'Edit Form' : 'Buat Form'} size="xl">
+      <form onSubmit={onSubmit} className="space-y-4 max-h-[70vh] overflow-y-auto pr-2">
+        <div className="grid grid-cols-2 gap-4">
+          <Input label="Judul (ID)*" value={form.title_id} onChange={e => setForm({...form, title_id: e.target.value})} />
+          <Input label="Judul (EN)*" value={form.title_en} onChange={e => setForm({...form, title_en: e.target.value})} />
+        </div>
+        <div className="grid grid-cols-2 gap-4">
+          <Input label="Deskripsi (ID)" value={form.description_id||''} onChange={e => setForm({...form, description_id: e.target.value})} />
+          <Input label="Deskripsi (EN)" value={form.description_en||''} onChange={e => setForm({...form, description_en: e.target.value})} />
+        </div>
+        <div className="flex gap-4">
+          <label className="flex items-center gap-2"><input type="checkbox" checked={form.is_public} onChange={e => setForm({...form, is_public: e.target.checked})} />Public</label>
+          <label className="flex items-center gap-2"><input type="checkbox" checked={form.allow_multiple} onChange={e => setForm({...form, allow_multiple: e.target.checked})} />Allow Multiple</label>
+        </div>
+        <div className="border-t pt-4">
+          <div className="flex justify-between mb-3"><h3 className="font-semibold">Fields</h3><Button type="button" size="sm" onClick={addField}><Plus className="w-4 h-4 mr-1" />Add</Button></div>
+          {form.fields.map((field, i) => (
+            <div key={i} className="p-3 mb-2 bg-gray-50 rounded border">
+              <div className="flex justify-between mb-2"><span className="text-xs text-gray-500">#{i+1}</span><button type="button" onClick={() => removeField(i)} className="text-red-500"><Trash2 className="w-4 h-4" /></button></div>
+              <div className="grid grid-cols-3 gap-2 mb-2">
+                <select value={field.field_type} onChange={e => updateField(i, 'field_type', e.target.value)} className="px-2 py-1 border rounded text-sm">{fieldTypes.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}</select>
+                <input placeholder="Label ID" value={field.label_id} onChange={e => updateField(i, 'label_id', e.target.value)} className="px-2 py-1 border rounded text-sm" />
+                <input placeholder="Label EN" value={field.label_en} onChange={e => updateField(i, 'label_en', e.target.value)} className="px-2 py-1 border rounded text-sm" />
+              </div>
+              {['select','radio','checkbox'].includes(field.field_type) && <input placeholder="Options (comma separated)" value={(field.options||[]).join(', ')} onChange={e => updateField(i, 'options', e.target.value.split(',').map(s=>s.trim()).filter(Boolean))} className="w-full px-2 py-1 border rounded text-sm mb-2" />}
+              <label className="flex items-center gap-1 text-sm"><input type="checkbox" checked={field.is_required} onChange={e => updateField(i, 'is_required', e.target.checked)} />Required</label>
+            </div>
+          ))}
+        </div>
+        <div className="flex justify-end gap-3 pt-4 border-t">
+          <Button type="button" variant="secondary" onClick={onClose}>Batal</Button>
+          <Button type="submit" loading={saving}>{saving ? 'Saving...' : 'Simpan'}</Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function ResponsesModal({ show, onClose, title, responses }) {
+  if (!show) return null;
+  return (
+    <Modal isOpen={show} onClose={onClose} title={`Responses: ${title}`} size="xl">
+      {responses.responses.length === 0 ? <p className="text-center text-gray-500 py-8">Belum ada response</p> : (
+        <div className="overflow-x-auto max-h-[60vh]">
+          <table className="w-full text-sm">
+            <thead className="bg-gray-50 sticky top-0"><tr><th className="p-2 text-left">#</th>{responses.fields.map(f => <th key={f.id} className="p-2 text-left">{f.label_id}</th>)}<th className="p-2">Submitted</th></tr></thead>
+            <tbody>{responses.responses.map((r, i) => (
+              <tr key={r.id} className="border-t"><td className="p-2">{i+1}</td>{responses.fields.map(f => <td key={f.id} className="p-2">{r.answers?.[f.id]||'-'}</td>)}<td className="p-2 text-gray-500">{new Date(r.submitted_at).toLocaleString()}</td></tr>
+            ))}</tbody>
+          </table>
+        </div>
+      )}
+    </Modal>
+  );
+}

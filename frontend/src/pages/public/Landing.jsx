@@ -10,7 +10,7 @@ import { themePresets, defaultColors } from '../../components/ThemeConfig';
 import api from '../../utils/api';
 
 export default function Landing() {
-  const { language } = useLanguageStore();
+  const { language, t } = useLanguageStore();
   const [events, setEvents] = useState([]);
   const [gallery, setGallery] = useState([]);
   const [settings, setSettings] = useState({});
@@ -144,13 +144,13 @@ export default function Landing() {
               <div className="text-center mb-6">
                 <div className="flex items-center justify-center gap-2 text-[#E31937] font-semibold text-sm uppercase tracking-wider mb-2">
                   <Clock className="w-4 h-4" />
-                  <span>Event Mendatang</span>
+                  <span>{t('countdown.upcoming')}</span>
                 </div>
                 <h3 className="text-xl md:text-2xl font-bold text-[#002B5C]">
                   {language === 'id' ? upcomingEvent.name_id : upcomingEvent.name_en}
                 </h3>
                 <p className="text-gray-500 text-sm mt-1">
-                  {new Date(upcomingEvent.event_date).toLocaleDateString('id-ID', { 
+                  {new Date(upcomingEvent.event_date).toLocaleDateString(language === 'id' ? 'id-ID' : 'en-US', { 
                     weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' 
                   })}
                   {upcomingEvent.location && ` • ${upcomingEvent.location}`}
@@ -159,10 +159,10 @@ export default function Landing() {
               
               <div className="grid grid-cols-4 gap-3 md:gap-6 max-w-lg mx-auto">
                 {[
-                  { value: countdown.days, label: 'Hari' },
-                  { value: countdown.hours, label: 'Jam' },
-                  { value: countdown.minutes, label: 'Menit' },
-                  { value: countdown.seconds, label: 'Detik' },
+                  { value: countdown.days, label: t('countdown.days') },
+                  { value: countdown.hours, label: t('countdown.hours') },
+                  { value: countdown.minutes, label: t('countdown.minutes') },
+                  { value: countdown.seconds, label: t('countdown.seconds') },
                 ].map((item, i) => (
                   <div key={i} className="text-center">
                     <div className="bg-[#002B5C] text-white rounded-xl p-3 md:p-4 mb-2">
@@ -183,8 +183,8 @@ export default function Landing() {
       <section id="event" className="py-16 bg-white">
         <div className="max-w-6xl mx-auto px-4">
           <div className="text-center mb-10">
-            <span className="text-[#E31937] font-semibold text-sm uppercase tracking-wider">Event Terbaru</span>
-            <h2 className="text-3xl md:text-4xl font-bold text-[#002B5C] mt-2">Event Mendatang</h2>
+            <span className="text-[#E31937] font-semibold text-sm uppercase tracking-wider">{t('events.latest')}</span>
+            <h2 className="text-3xl md:text-4xl font-bold text-[#002B5C] mt-2">{t('events.upcoming')}</h2>
           </div>
           {upcomingEvents.length > 0 ? (
             <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6 stagger">
@@ -192,7 +192,7 @@ export default function Landing() {
             </div>
           ) : (
             <div className="text-center py-12 bg-gray-50 rounded-lg">
-              <p className="text-gray-500">Belum ada event mendatang</p>
+              <p className="text-gray-500">{t('events.empty')}</p>
             </div>
           )}
         </div>
@@ -202,8 +202,8 @@ export default function Landing() {
       <section id="galeri" className="py-16 bg-[#f5f5f5]">
         <div className="max-w-6xl mx-auto px-4">
           <div className="text-center mb-10">
-            <span className="text-[#E31937] font-semibold text-sm uppercase tracking-wider">Dokumentasi</span>
-            <h2 className="text-3xl md:text-4xl font-bold text-[#002B5C] mt-2">Galeri Kegiatan</h2>
+            <span className="text-[#E31937] font-semibold text-sm uppercase tracking-wider">{t('gallery.documentation')}</span>
+            <h2 className="text-3xl md:text-4xl font-bold text-[#002B5C] mt-2">{t('gallery.title')}</h2>
           </div>
           {galleryImages.length > 0 ? (
             <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
@@ -215,7 +215,7 @@ export default function Landing() {
                 >
                   <img 
                     src={img.image_path} 
-                    alt={img.title_id || img.title_en || 'Gallery image'} 
+                    alt={language === 'id' ? img.title_id : img.title_en || 'Gallery image'} 
                     className="w-full h-full object-cover"
                   />
                 </div>
@@ -223,7 +223,7 @@ export default function Landing() {
             </div>
           ) : (
             <div className="text-center py-12 bg-white rounded-lg">
-              <p className="text-gray-500">Belum ada foto di galeri</p>
+              <p className="text-gray-500">{t('gallery.empty')}</p>
             </div>
           )}
         </div>

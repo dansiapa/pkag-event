@@ -1,0 +1,114 @@
+import express from 'express';
+import db from '../database/db.js';
+import { authenticateToken, requireAdmin } from '../middleware/auth.js';
+import { sanitizeAll } from '../middleware/validator.js';
+
+const router = express.Router();
+
+// Helper: Generate slug from title
+const generateSlug = (title) => {
+  return title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') + '-' + Date.now().toString(36);
+};
+
+// GET /api/forms/:slug - Public: Get form by slug
+router.get('/:slug', async (req, res) => {
+  try {
+    const { slug } = req.params;
+    const form = await db.prepare(`
+      SELECT * FROM forms WHERE slug = ? AND is_active = 1 AND is_public = 1
+    `).get(slug);
+    
+    if (!form) {
+      return res.status(404).json({ success: false, message: 'Form not found' });
+    }
+    
+    const now = new Date();
+    if (form.start_date && new Date(form.start_date) > now) {
+      return res.status(403).json({ success: false, message: 'Form not yet open' });
+    }
+    if (form.end_date && new Date(form.end_date) < now) {
+      return res.status(403).json({ success: false, message: 'Form has closed' });
+    }
+    
+    const fields = await db.prepare(`
+      SELECT * FROM form_fields WHERE form_id = ? ORDER BY display_order ASC
+    `).all(form.id);
+    
+    const parsedFields = fields.map(f => ({
+      ...f,
+      options: f.options ? JSON.parse(f.options) : null,
+      validation_rules: f.validation_rules ? JSON.parse(f.validation_rules) : null
+    }));
+    
+    res.json({ success: true, data: { ...form, fields: parsedFields } });
+  } catch (err) {
+    console.error('Form fetch error:', err);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+
+// POST /api/forms/:slug/submit - Public: Submit form
+router.post('/:slug/submit', sanitizeAll, async (req, res) => {
+  try {
+    const { slug } = req.params;
+    const { answers, respondent_email, respondent_name } = req.body;
+    
+    const form = await db.prepare(`
+      SELECT * FROM forms WHERE slug = ? AND is_active = 1 AND is_public = 1
+    `).get(slug);
+    
+    if (!form) {
+      return res.status(404).json({ success: false, message: 'Form not found' });
+    }
+    
+    const now = new Date();
+    if (form.start_date && new Date(form.start_date) > now) {
+      return res.status(403).json({ success: false, message: 'Form not yet open' });
+    }
+    if (form.end_date && new Date(form.end_date) < now) {
+      return res.status(403).json({ success: false, message: 'Form has closed' });
+    }
+    
+    if (!form.allow_multiple && respondent_email) {
+      const existing = await db.prepare(`
+        SELECT id FROM form_responses WHERE form_id = ? AND respondent_email = ?
+      `).get(form.id, respondent_email);
+      if (existing) {
+        return res.status(400).json({ success: false, message: 'You have already submitted this form' });
+      }
+    }
+    
+    const fields = await db.prepare('SELECT * FROM form_fields WHERE form_id = ?').all(form.id);
+    
+    for (const field of fields) {
+      if (field.is_required && field.field_type !== 'heading' && field.field_type !== 'paragraph') {
+        const answer = answers?.[field.id];
+        if (!answer || (typeof answer === 'string' && !answer.trim())) {
+          return res.status(400).json({ success: false, message: `Field "${field.label_id}" is required` });
+        }
+      }
+    }
+    
+    const responseResult = await db.prepare(`
+      INSERT INTO form_responses (form_id, respondent_email, respondent_name) VALUES (?, ?, ?)
+    `).run(form.id, respondent_email || null, respondent_name || null);
+    
+    const responseId = responseResult.lastInsertRowid;
+    
+    for (const field of fields) {
+      if (field.field_type === 'heading' || field.field_type === 'paragraph') continue;
+      const answer = answers?.[field.id];
+      if (answer !== undefined && answer !== null) {
+        const answerText = typeof answer === 'object' ? JSON.stringify(answer) : String(answer);
+        await db.prepare('INSERT INTO form_answers (response_id, field_id, answer_text) VALUES (?, ?, ?)').run(responseId, field.id, answerText);
+      }
+    }
+    
+    res.status(201).json({ success: true, message: form.success_message_id || 'Form submitted successfully', data: { response_id: responseId } });
+  } catch (err) {
+    console.error('Form submit error:', err);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+
+export default router;

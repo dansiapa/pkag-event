@@ -16,6 +16,8 @@ import registrationsRoutes from './routes/registrations.js';
 import checkinRoutes from './routes/checkin.js';
 import settingsRoutes from './routes/settings.js';
 import usersRoutes from './routes/users.js';
+import formsRoutes from './routes/forms.js';
+import formsAdminRoutes from './routes/formsAdmin.js';
 
 const app = express();
 
@@ -82,6 +84,8 @@ app.use('/api/registrations', registrationsRoutes);
 app.use('/api/checkin', checkinRoutes);
 app.use('/api/settings', settingsRoutes);
 app.use('/api/users', usersRoutes);
+app.use('/api/forms', formsAdminRoutes);
+app.use('/api/forms', formsRoutes);
 
 // 404 handler
 app.use((req, res) => {

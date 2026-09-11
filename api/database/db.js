@@ -131,6 +131,67 @@ CREATE TABLE IF NOT EXISTS checkin_logs (
     FOREIGN KEY (registration_id) REFERENCES registrations(id) ON DELETE CASCADE,
     FOREIGN KEY (officer_id) REFERENCES users(id)
 );
+
+CREATE TABLE IF NOT EXISTS forms (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    slug TEXT UNIQUE NOT NULL,
+    title_id TEXT NOT NULL,
+    title_en TEXT NOT NULL,
+    description_id TEXT,
+    description_en TEXT,
+    success_message_id TEXT,
+    success_message_en TEXT,
+    is_active INTEGER DEFAULT 1,
+    is_public INTEGER DEFAULT 1,
+    allow_multiple INTEGER DEFAULT 0,
+    start_date DATETIME,
+    end_date DATETIME,
+    created_by INTEGER,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (created_by) REFERENCES users(id)
+);
+
+CREATE TABLE IF NOT EXISTS form_fields (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    form_id INTEGER NOT NULL,
+    field_type TEXT NOT NULL,
+    label_id TEXT NOT NULL,
+    label_en TEXT NOT NULL,
+    placeholder_id TEXT,
+    placeholder_en TEXT,
+    help_text_id TEXT,
+    help_text_en TEXT,
+    options TEXT,
+    is_required INTEGER DEFAULT 0,
+    validation_rules TEXT,
+    display_order INTEGER DEFAULT 0,
+    condition_field_id INTEGER,
+    condition_operator TEXT,
+    condition_value TEXT,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (form_id) REFERENCES forms(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS form_responses (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    form_id INTEGER NOT NULL,
+    respondent_email TEXT,
+    respondent_name TEXT,
+    submitted_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (form_id) REFERENCES forms(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS form_answers (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    response_id INTEGER NOT NULL,
+    field_id INTEGER NOT NULL,
+    answer_text TEXT,
+    answer_file TEXT,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (response_id) REFERENCES form_responses(id) ON DELETE CASCADE,
+    FOREIGN KEY (field_id) REFERENCES form_fields(id) ON DELETE CASCADE
+);
 `;
 
 // Initialize database

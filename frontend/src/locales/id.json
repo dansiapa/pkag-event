@@ -12,9 +12,18 @@
     "explore": "Jelajahi Acara",
     "learnMore": "Pelajari Lebih Lanjut"
   },
+  "countdown": {
+    "upcoming": "Event Mendatang",
+    "days": "Hari",
+    "hours": "Jam",
+    "minutes": "Menit",
+    "seconds": "Detik"
+  },
   "gallery": {
     "title": "Galeri Kegiatan",
-    "subtitle": "Momen-momen berharga dari acara kami sebelumnya"
+    "subtitle": "Momen-momen berharga dari acara kami sebelumnya",
+    "documentation": "Dokumentasi",
+    "empty": "Belum ada foto di galeri"
   },
   "about": {
     "title": "Tentang Kami",
@@ -27,6 +36,8 @@
   "events": {
     "title": "Acara Mendatang",
     "subtitle": "Temukan acara yang sesuai dengan minat Anda",
+    "latest": "Event Terbaru",
+    "upcoming": "Event Mendatang",
     "register": "Daftar Sekarang",
     "details": "Lihat Detail",
     "seatsLeft": "kursi tersisa",
@@ -35,7 +46,8 @@
     "free": "Gratis",
     "date": "Tanggal",
     "location": "Lokasi",
-    "noEvents": "Belum ada acara tersedia"
+    "noEvents": "Belum ada acara tersedia",
+    "empty": "Belum ada event mendatang"
   },
   "register": {
     "title": "Formulir Pendaftaran",
@@ -51,7 +63,8 @@
     "error": "Pendaftaran Gagal",
     "required": "Wajib diisi",
     "invalidEmail": "Email tidak valid",
-    "alreadyRegistered": "Email sudah terdaftar"
+    "alreadyRegistered": "Email sudah terdaftar",
+    "ticketCount": "Jumlah Tiket"
   },
   "ticket": {
     "title": "E-Ticket",
@@ -83,6 +96,13 @@
     "edit": "Edit",
     "view": "Lihat",
     "search": "Cari...",
-    "noData": "Tidak ada data"
+    "noData": "Tidak ada data",
+    "submit": "Kirim",
+    "select": "Pilih..."
+  },
+  "form": {
+    "notFound": "Form Tidak Ditemukan",
+    "success": "Berhasil!",
+    "submit": "Kirim"
   }
 }
