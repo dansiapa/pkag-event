@@ -25,12 +25,24 @@ TURSO_AUTH_TOKEN=<your-turso-auth-token>
 JWT_SECRET=<generate-random-64-char-string>
 COOKIE_SECRET=<generate-random-64-char-string>
 NODE_ENV=production
+CLOUDINARY_CLOUD_NAME=<your-cloudinary-cloud-name>
+CLOUDINARY_API_KEY=<your-cloudinary-api-key>
+CLOUDINARY_API_SECRET=<your-cloudinary-api-secret>
 ```
 
 **Generate random secret:**
 ```bash
 node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 ```
+
+### Step 2b: Setup Cloudinary (untuk upload gambar)
+
+1. Buka https://cloudinary.com dan buat akun gratis
+2. Di Dashboard, copy:
+   - **Cloud Name** → `CLOUDINARY_CLOUD_NAME`
+   - **API Key** → `CLOUDINARY_API_KEY`
+   - **API Secret** → `CLOUDINARY_API_SECRET`
+3. Tambahkan ke Environment Variables di Vercel
 
 ### Step 3: Configure Build Settings
 

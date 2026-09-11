@@ -5,9 +5,7 @@ import { handleValidationErrors, sanitizeAll } from '../middleware/validator.js'
 import { validators } from '../middleware/validators.js';
 import upload, { setUploadType, handleUploadError } from '../middleware/upload.js';
 import { uploadLimiter } from '../middleware/rateLimiter.js';
-import fs from 'fs';
-import path from 'path';
-import config from '../config.js';
+import { uploadToCloudinary, deleteFromCloudinary, getPublicIdFromUrl } from '../utils/cloudinary.js';
 
 const router = express.Router();
 
@@ -67,8 +65,23 @@ router.post('/',
         });
       }
       
+      // Upload to Cloudinary
+      let cloudinaryResult;
+      try {
+        cloudinaryResult = await uploadToCloudinary(
+          req.file.buffer,
+          'pkag-event/gallery'
+        );
+      } catch (uploadError) {
+        console.error('Cloudinary upload failed:', uploadError);
+        return res.status(500).json({
+          success: false,
+          message: 'Failed to upload image to cloud storage'
+        });
+      }
+      
       const { title_id, title_en, description_id, description_en, display_order } = req.body;
-      const imagePath = `/uploads/gallery/${req.file.filename}`;
+      const imagePath = cloudinaryResult.secure_url;
       
       const result = await db.prepare(`
         INSERT INTO gallery (title_id, title_en, description_id, description_en, image_path, display_order)
@@ -149,10 +162,14 @@ router.delete('/:id',
         return res.status(404).json({ success: false, message: 'Gallery item not found' });
       }
       
-      // Delete file
-      const filePath = path.join(config.uploadPath, item.image_path.replace('/uploads/', ''));
-      if (fs.existsSync(filePath)) {
-        fs.unlinkSync(filePath);
+      // Delete image from Cloudinary
+      const publicId = getPublicIdFromUrl(item.image_path);
+      if (publicId) {
+        try {
+          await deleteFromCloudinary(publicId);
+        } catch (deleteError) {
+          console.warn('Failed to delete image from Cloudinary:', deleteError);
+        }
       }
       
       await db.prepare('DELETE FROM gallery WHERE id = ?').run(id);
