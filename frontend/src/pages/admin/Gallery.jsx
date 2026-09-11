@@ -1,10 +1,12 @@
 import { useState, useEffect, useRef } from 'react';
+import { useOutletContext } from 'react-router-dom';
 import { Plus, Trash2 } from 'lucide-react';
 import { Card, Button, Modal, Input, Loading, toast } from '../../components/ui';
 import api from '../../utils/api';
 import { compressImage } from '../../utils/imageCompressor';
 
 export default function AdminGallery() {
+  const { isAdmin } = useOutletContext() || {};
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
@@ -81,7 +83,9 @@ export default function AdminGallery() {
     <div className="animate-in">
       <div className="flex items-center justify-between mb-6">
         <h1 className="text-2xl font-bold">Galeri</h1>
-        <Button onClick={() => setShowModal(true)}><Plus className="w-4 h-4 mr-2" />Tambah Foto</Button>
+        {isAdmin && (
+          <Button onClick={() => setShowModal(true)}><Plus className="w-4 h-4 mr-2" />Tambah Foto</Button>
+        )}
       </div>
 
       {items.length === 0 ? (
@@ -93,9 +97,11 @@ export default function AdminGallery() {
           {items.map((item) => (
             <div key={item.id} className="relative group aspect-square rounded-xl overflow-hidden bg-gray-100">
               <img src={item.image_path} alt={item.title_en || item.title_id} className="w-full h-full object-cover" />
-              <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2">
-                <Button variant="danger" size="sm" onClick={() => handleDelete(item.id)}><Trash2 className="w-4 h-4" /></Button>
-              </div>
+              {isAdmin && (
+                <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2">
+                  <Button variant="danger" size="sm" onClick={() => handleDelete(item.id)}><Trash2 className="w-4 h-4" /></Button>
+                </div>
+              )}
               {(item.title_en || item.title_id) && (
                 <div className="absolute bottom-0 left-0 right-0 p-2 bg-gradient-to-t from-black/70 to-transparent">
                   <p className="text-white text-sm truncate">{item.title_en || item.title_id}</p>

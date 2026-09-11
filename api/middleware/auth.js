@@ -4,6 +4,13 @@ import config from '../config.js';
 // Token blacklist (untuk logout) - in production gunakan Redis
 const tokenBlacklist = new Set();
 
+// Role hierarchy: admin > officer > usher
+const ROLES = {
+  admin: 3,
+  officer: 2,
+  usher: 1
+};
+
 // Verify JWT Token Middleware
 export function authenticateToken(req, res, next) {
   const authHeader = req.headers['authorization'];
@@ -54,7 +61,7 @@ export function authenticateToken(req, res, next) {
   }
 }
 
-// Check if user is Admin
+// Check if user is Admin (full access)
 export function requireAdmin(req, res, next) {
   if (req.user.role !== 'admin') {
     return res.status(403).json({ 
@@ -65,7 +72,7 @@ export function requireAdmin(req, res, next) {
   next();
 }
 
-// Check if user is Admin or Officer
+// Check if user is Admin or Officer (view access)
 export function requireOfficer(req, res, next) {
   if (!['admin', 'officer'].includes(req.user.role)) {
     return res.status(403).json({ 
@@ -74,6 +81,27 @@ export function requireOfficer(req, res, next) {
     });
   }
   next();
+}
+
+// Check if user is Admin, Officer, or Usher (scanner access)
+export function requireUsher(req, res, next) {
+  if (!['admin', 'officer', 'usher'].includes(req.user.role)) {
+    return res.status(403).json({ 
+      success: false, 
+      message: 'Access denied' 
+    });
+  }
+  next();
+}
+
+// Helper to check if user can edit (admin only)
+export function canEdit(role) {
+  return role === 'admin';
+}
+
+// Helper to check role level
+export function hasMinRole(userRole, requiredRole) {
+  return (ROLES[userRole] || 0) >= (ROLES[requiredRole] || 0);
 }
 
 // Generate JWT Token with secure options

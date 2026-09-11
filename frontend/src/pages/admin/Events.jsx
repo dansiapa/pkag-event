@@ -1,9 +1,11 @@
 import { useState, useEffect, useRef } from 'react';
+import { useOutletContext } from 'react-router-dom';
 import { Plus, Edit, Trash2, Users, ToggleLeft, ToggleRight, Upload, X } from 'lucide-react';
 import { Card, Button, Modal, Input, Loading, toast } from '../../components/ui';
 import api from '../../utils/api';
 
 export default function AdminEvents() {
+  const { isAdmin } = useOutletContext() || {};
   const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
@@ -95,9 +97,11 @@ export default function AdminEvents() {
     <div>
       <div className="flex items-center justify-between mb-6">
         <h1 className="text-2xl font-bold">Events</h1>
-        <Button onClick={() => { setEditing(null); setForm({ name_id: '', name_en: '', description_id: '', description_en: '', event_date: '', location: '', total_tickets: 100 }); setPosterFile(null); setPosterPreview(null); setShowModal(true); }}>
-          <Plus className="w-4 h-4 mr-2" />Tambah Event
-        </Button>
+        {isAdmin && (
+          <Button onClick={() => { setEditing(null); setForm({ name_id: '', name_en: '', description_id: '', description_en: '', event_date: '', location: '', total_tickets: 100 }); setPosterFile(null); setPosterPreview(null); setShowModal(true); }}>
+            <Plus className="w-4 h-4 mr-2" />Tambah Event
+          </Button>
+        )}
       </div>
 
       <div className="space-y-3">
@@ -126,25 +130,27 @@ export default function AdminEvents() {
                 <Users className="w-4 h-4" />
                 <span>{event.available_tickets}/{event.total_tickets}</span>
               </div>
-              <div className="flex gap-1">
-                <button 
-                  onClick={() => handleToggleActive(event)} 
-                  className="p-2 hover:bg-gray-100 rounded-lg"
-                  title={event.is_active ? 'Nonaktifkan' : 'Aktifkan'}
-                >
-                  {event.is_active ? (
-                    <ToggleRight className="w-5 h-5 text-green-500" />
-                  ) : (
-                    <ToggleLeft className="w-5 h-5 text-gray-400" />
-                  )}
-                </button>
-                <button onClick={() => handleEdit(event)} className="p-2 hover:bg-gray-100 rounded-lg">
-                  <Edit className="w-4 h-4 text-gray-600" />
-                </button>
-                <button onClick={() => handleDelete(event.id)} className="p-2 hover:bg-gray-100 rounded-lg">
-                  <Trash2 className="w-4 h-4 text-red-500" />
-                </button>
-              </div>
+              {isAdmin && (
+                <div className="flex gap-1">
+                  <button 
+                    onClick={() => handleToggleActive(event)} 
+                    className="p-2 hover:bg-gray-100 rounded-lg"
+                    title={event.is_active ? 'Nonaktifkan' : 'Aktifkan'}
+                  >
+                    {event.is_active ? (
+                      <ToggleRight className="w-5 h-5 text-green-500" />
+                    ) : (
+                      <ToggleLeft className="w-5 h-5 text-gray-400" />
+                    )}
+                  </button>
+                  <button onClick={() => handleEdit(event)} className="p-2 hover:bg-gray-100 rounded-lg">
+                    <Edit className="w-4 h-4 text-gray-600" />
+                  </button>
+                  <button onClick={() => handleDelete(event.id)} className="p-2 hover:bg-gray-100 rounded-lg">
+                    <Trash2 className="w-4 h-4 text-red-500" />
+                  </button>
+                </div>
+              )}
             </div>
           </Card>
         ))}

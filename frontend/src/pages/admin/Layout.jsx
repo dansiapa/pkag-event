@@ -3,15 +3,17 @@ import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { LayoutDashboard, Calendar, Image, Users, Settings, LogOut, Menu, X, QrCode, ClipboardList, Palette, FileText } from 'lucide-react';
 import { useAuthStore } from '../../hooks/useAuth';
 
-const menuItems = [
-  { path: '/admin', icon: LayoutDashboard, label: 'Dashboard' },
-  { path: '/admin/events', icon: Calendar, label: 'Event' },
-  { path: '/admin/registrations', icon: ClipboardList, label: 'Pendaftaran' },
-  { path: '/admin/forms', icon: FileText, label: 'Forms' },
-  { path: '/admin/gallery', icon: Image, label: 'Galeri' },
-  { path: '/admin/users', icon: Users, label: 'Pengguna' },
-  { path: '/admin/theme', icon: Palette, label: 'Tema' },
-  { path: '/admin/settings', icon: Settings, label: 'Pengaturan' },
+// Menu items with role access
+// admin: full access, officer: view only, usher: scanner only
+const allMenuItems = [
+  { path: '/admin', icon: LayoutDashboard, label: 'Dashboard', roles: ['admin', 'officer'] },
+  { path: '/admin/events', icon: Calendar, label: 'Event', roles: ['admin', 'officer'] },
+  { path: '/admin/registrations', icon: ClipboardList, label: 'Pendaftaran', roles: ['admin', 'officer'] },
+  { path: '/admin/forms', icon: FileText, label: 'Forms', roles: ['admin', 'officer'] },
+  { path: '/admin/gallery', icon: Image, label: 'Galeri', roles: ['admin', 'officer'] },
+  { path: '/admin/users', icon: Users, label: 'Pengguna', roles: ['admin'] },
+  { path: '/admin/theme', icon: Palette, label: 'Tema', roles: ['admin'] },
+  { path: '/admin/settings', icon: Settings, label: 'Pengaturan', roles: ['admin'] },
 ];
 
 export default function AdminLayout() {
@@ -19,6 +21,12 @@ export default function AdminLayout() {
   const location = useLocation();
   const navigate = useNavigate();
   const { user, logout } = useAuthStore();
+
+  const userRole = user?.role || 'usher';
+  const isAdmin = userRole === 'admin';
+  
+  // Filter menu based on user role
+  const menuItems = allMenuItems.filter(item => item.roles.includes(userRole));
 
   const handleLogout = () => {
     logout();
@@ -28,6 +36,13 @@ export default function AdminLayout() {
   const isActive = (path) => {
     if (path === '/admin') return location.pathname === '/admin';
     return location.pathname.startsWith(path);
+  };
+
+  // Role display name
+  const roleDisplay = {
+    admin: 'Administrator',
+    officer: 'Officer',
+    usher: 'Usher'
   };
 
   return (
@@ -83,7 +98,11 @@ export default function AdminLayout() {
             <Link
               to="/officer/scanner"
               onClick={() => setSidebarOpen(false)}
-              className="flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium text-white/70 hover:bg-white/10 hover:text-white transition-all duration-200"
+              className={`flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-all duration-200 ${
+                location.pathname === '/officer/scanner'
+                  ? 'bg-white/20 text-white'
+                  : 'text-white/70 hover:bg-white/10 hover:text-white'
+              }`}
             >
               <QrCode className="w-5 h-5" />
               <span>Scanner</span>
@@ -98,7 +117,7 @@ export default function AdminLayout() {
             </div>
             <div className="flex-1 min-w-0">
               <p className="text-white text-sm font-medium truncate">{user?.fullName || 'Admin'}</p>
-              <p className="text-white/50 text-xs capitalize">{user?.role || 'admin'}</p>
+              <p className="text-white/50 text-xs">{roleDisplay[userRole] || userRole}</p>
             </div>
           </div>
           <button
@@ -114,7 +133,7 @@ export default function AdminLayout() {
       {/* Main Content */}
       <main className="lg:ml-64 pt-14 lg:pt-0 min-h-screen">
         <div className="p-4 lg:p-6">
-          <Outlet />
+          <Outlet context={{ isAdmin, userRole }} />
         </div>
       </main>
     </div>

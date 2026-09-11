@@ -1,7 +1,13 @@
 import { useState, useEffect } from 'react';
-import { Plus, Edit, Trash2, Shield, User } from 'lucide-react';
+import { Plus, Edit, Trash2, Shield, User, ScanLine } from 'lucide-react';
 import { Card, Button, Modal, Input, Loading, toast } from '../../components/ui';
 import api from '../../utils/api';
+
+const roleConfig = {
+  admin: { icon: Shield, color: 'blue', label: 'Administrator' },
+  officer: { icon: User, color: 'gray', label: 'Officer' },
+  usher: { icon: ScanLine, color: 'purple', label: 'Usher' }
+};
 
 export default function AdminUsers() {
   const [users, setUsers] = useState([]);
@@ -67,24 +73,28 @@ export default function AdminUsers() {
       </div>
 
       <div className="grid gap-3">
-        {users.map((user) => (
-          <Card key={user.id} className="p-4 flex items-center gap-4">
-            <div className={`w-12 h-12 rounded-full flex items-center justify-center ${user.role === 'admin' ? 'bg-blue-100 text-blue-600' : 'bg-gray-100 text-gray-600'}`}>
-              {user.role === 'admin' ? <Shield className="w-5 h-5" /> : <User className="w-5 h-5" />}
-            </div>
-            <div className="flex-1">
-              <h3 className="font-semibold">{user.full_name}</h3>
-              <p className="text-sm text-gray-500">@{user.username} · {user.role}</p>
-            </div>
-            <span className={`px-3 py-1 rounded-full text-xs font-medium ${user.is_active ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
-              {user.is_active ? 'Aktif' : 'Nonaktif'}
-            </span>
-            <div className="flex gap-2">
-              <Button variant="ghost" size="sm" onClick={() => handleEdit(user)}><Edit className="w-4 h-4" /></Button>
-              <Button variant="ghost" size="sm" onClick={() => handleDelete(user.id)}><Trash2 className="w-4 h-4 text-red-500" /></Button>
-            </div>
-          </Card>
-        ))}
+        {users.map((user) => {
+          const role = roleConfig[user.role] || roleConfig.officer;
+          const RoleIcon = role.icon;
+          return (
+            <Card key={user.id} className="p-4 flex items-center gap-4">
+              <div className={`w-12 h-12 rounded-full flex items-center justify-center bg-${role.color}-100 text-${role.color}-600`}>
+                <RoleIcon className="w-5 h-5" />
+              </div>
+              <div className="flex-1">
+                <h3 className="font-semibold">{user.full_name}</h3>
+                <p className="text-sm text-gray-500">@{user.username} · {role.label}</p>
+              </div>
+              <span className={`px-3 py-1 rounded-full text-xs font-medium ${user.is_active ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
+                {user.is_active ? 'Aktif' : 'Nonaktif'}
+              </span>
+              <div className="flex gap-2">
+                <Button variant="ghost" size="sm" onClick={() => handleEdit(user)}><Edit className="w-4 h-4" /></Button>
+                <Button variant="ghost" size="sm" onClick={() => handleDelete(user.id)}><Trash2 className="w-4 h-4 text-red-500" /></Button>
+              </div>
+            </Card>
+          );
+        })}
       </div>
 
       <Modal isOpen={showModal} onClose={() => setShowModal(false)} title={editing ? 'Edit Pengguna' : 'Tambah Pengguna'}>
@@ -98,9 +108,15 @@ export default function AdminUsers() {
             <label className="block text-sm font-medium mb-2">Role</label>
             <select value={form.role} onChange={e => setForm({ ...form, role: e.target.value })}
               className="w-full px-4 py-3 rounded-lg border border-gray-200 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 outline-none">
-              <option value="officer">Officer</option>
-              <option value="admin">Admin</option>
+              <option value="usher">Usher (Scanner only)</option>
+              <option value="officer">Officer (View only)</option>
+              <option value="admin">Admin (Full access)</option>
             </select>
+            <p className="text-xs text-gray-500 mt-1">
+              {form.role === 'admin' && 'Full access: dapat mengelola semua data'}
+              {form.role === 'officer' && 'View only: dapat melihat semua data, tidak dapat mengubah'}
+              {form.role === 'usher' && 'Scanner only: hanya dapat mengakses scanner untuk check-in'}
+            </p>
           </div>
           <div className="flex justify-end gap-3 pt-4">
             <Button type="button" variant="secondary" onClick={() => setShowModal(false)}>Batal</Button>

@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { useOutletContext } from 'react-router-dom';
 import { Plus, Edit, Trash2, Eye, FileText, Copy, BarChart, Download } from 'lucide-react';
 import { Card, Button, Modal, Input, Loading, toast } from '../../components/ui';
 import api from '../../utils/api';
@@ -15,6 +16,7 @@ const emptyForm = { title_id: '', title_en: '', description_id: '', description_
 const emptyField = { field_type: 'text', label_id: '', label_en: '', options: [], is_required: false };
 
 export default function AdminForms() {
+  const { isAdmin } = useOutletContext() || {};
   const [forms, setForms] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
@@ -66,7 +68,9 @@ export default function AdminForms() {
     <div className="animate-in">
       <div className="flex items-center justify-between mb-6">
         <h1 className="text-2xl font-bold">Dynamic Forms</h1>
-        <Button onClick={() => { setForm(emptyForm); setEditingForm(null); setShowModal(true); }}><Plus className="w-4 h-4 mr-2" />Buat Form</Button>
+        {isAdmin && (
+          <Button onClick={() => { setForm(emptyForm); setEditingForm(null); setShowModal(true); }}><Plus className="w-4 h-4 mr-2" />Buat Form</Button>
+        )}
       </div>
 
       {forms.length === 0 ? (
@@ -79,8 +83,12 @@ export default function AdminForms() {
               <Button variant="secondary" size="sm" onClick={() => copyLink(f.slug)}><Copy className="w-4 h-4" /></Button>
               <Button variant="secondary" size="sm" onClick={() => handleViewResponses(f)}><BarChart className="w-4 h-4" /></Button>
               <Button variant="secondary" size="sm" onClick={() => window.open(`/form/${f.slug}`, '_blank')}><Eye className="w-4 h-4" /></Button>
-              <Button variant="secondary" size="sm" onClick={() => handleEdit(f)}><Edit className="w-4 h-4" /></Button>
-              <Button variant="danger" size="sm" onClick={() => handleDelete(f.id)}><Trash2 className="w-4 h-4" /></Button>
+              {isAdmin && (
+                <>
+                  <Button variant="secondary" size="sm" onClick={() => handleEdit(f)}><Edit className="w-4 h-4" /></Button>
+                  <Button variant="danger" size="sm" onClick={() => handleDelete(f.id)}><Trash2 className="w-4 h-4" /></Button>
+                </>
+              )}
             </div>
           </Card>
         ))}</div>

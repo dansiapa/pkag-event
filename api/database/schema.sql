@@ -1,14 +1,14 @@
 -- PKAG Event Database Schema (Secure)
 -- ====================================
 
--- Users (Admin & Officers)
+-- Users (Admin, Officers & Ushers)
 CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     username TEXT UNIQUE NOT NULL COLLATE NOCASE,
     password_hash TEXT NOT NULL,
     full_name TEXT NOT NULL,
     email TEXT,
-    role TEXT DEFAULT 'officer' CHECK(role IN ('admin', 'officer')),
+    role TEXT DEFAULT 'officer' CHECK(role IN ('admin', 'officer', 'usher')),
     is_active INTEGER DEFAULT 1,
     login_attempts INTEGER DEFAULT 0,
     locked_until DATETIME,
