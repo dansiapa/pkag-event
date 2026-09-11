@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Plus, Edit, Trash2, Eye, FileText, Copy, BarChart } from 'lucide-react';
+import { Plus, Edit, Trash2, Eye, FileText, Copy, BarChart, Download } from 'lucide-react';
 import { Card, Button, Modal, Input, Loading, toast } from '../../components/ui';
 import api from '../../utils/api';
 
@@ -135,17 +135,59 @@ function FormModal({ show, onClose, form, setForm, onSubmit, saving, editing, fi
 
 function ResponsesModal({ show, onClose, title, responses }) {
   if (!show) return null;
+  
+  const exportCSV = () => {
+    if (responses.responses.length === 0) return;
+    
+    // Headers
+    const headers = ['No', ...responses.fields.map(f => f.label_id), 'Email', 'Nama', 'Submitted'];
+    
+    // Rows
+    const rows = responses.responses.map((r, i) => {
+      const row = [
+        i + 1,
+        ...responses.fields.map(f => {
+          const val = r.answers?.[f.id] || '';
+          // Escape quotes and wrap in quotes if contains comma
+          if (typeof val === 'string' && (val.includes(',') || val.includes('"') || val.includes('\n'))) {
+            return `"${val.replace(/"/g, '""')}"`;
+          }
+          return val;
+        }),
+        r.respondent_email || '-',
+        r.respondent_name || '-',
+        new Date(r.submitted_at).toLocaleString()
+      ];
+      return row.join(',');
+    });
+    
+    const csv = [headers.join(','), ...rows].join('\n');
+    const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `form-responses-${title?.replace(/\s+/g, '-') || 'export'}-${new Date().toISOString().split('T')[0]}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+    toast.success('CSV exported');
+  };
+
   return (
     <Modal isOpen={show} onClose={onClose} title={`Responses: ${title}`} size="xl">
       {responses.responses.length === 0 ? <p className="text-center text-gray-500 py-8">Belum ada response</p> : (
-        <div className="overflow-x-auto max-h-[60vh]">
-          <table className="w-full text-sm">
-            <thead className="bg-gray-50 sticky top-0"><tr><th className="p-2 text-left">#</th>{responses.fields.map(f => <th key={f.id} className="p-2 text-left">{f.label_id}</th>)}<th className="p-2">Submitted</th></tr></thead>
-            <tbody>{responses.responses.map((r, i) => (
-              <tr key={r.id} className="border-t"><td className="p-2">{i+1}</td>{responses.fields.map(f => <td key={f.id} className="p-2">{r.answers?.[f.id]||'-'}</td>)}<td className="p-2 text-gray-500">{new Date(r.submitted_at).toLocaleString()}</td></tr>
-            ))}</tbody>
-          </table>
-        </div>
+        <>
+          <div className="flex justify-end mb-4">
+            <Button size="sm" onClick={exportCSV}><Download className="w-4 h-4 mr-2" />Export CSV</Button>
+          </div>
+          <div className="overflow-x-auto max-h-[60vh]">
+            <table className="w-full text-sm">
+              <thead className="bg-gray-50 sticky top-0"><tr><th className="p-2 text-left">#</th>{responses.fields.map(f => <th key={f.id} className="p-2 text-left">{f.label_id}</th>)}<th className="p-2">Submitted</th></tr></thead>
+              <tbody>{responses.responses.map((r, i) => (
+                <tr key={r.id} className="border-t"><td className="p-2">{i+1}</td>{responses.fields.map(f => <td key={f.id} className="p-2 max-w-xs truncate">{r.answers?.[f.id]||'-'}</td>)}<td className="p-2 text-gray-500 whitespace-nowrap">{new Date(r.submitted_at).toLocaleString()}</td></tr>
+              ))}</tbody>
+            </table>
+          </div>
+        </>
       )}
     </Modal>
   );

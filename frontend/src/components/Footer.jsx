@@ -2,7 +2,7 @@ import { Mail, Phone, MapPin, Instagram, Youtube } from 'lucide-react';
 import { useLanguageStore } from '../hooks/useLanguage';
 
 export function Footer({ settings = {} }) {
-  const { language } = useLanguageStore();
+  const { language, t } = useLanguageStore();
   const g = (key, fallback = '') => {
     const val = settings[key];
     if (!val) return fallback;
@@ -15,16 +15,18 @@ export function Footer({ settings = {} }) {
 
   return (
     <footer>
-      {/* Tentang Kami */}
+      {/* About Us */}
       <div className="bg-[#002B5C] text-white">
         <div className="max-w-6xl mx-auto px-4 py-12">
           <div className="max-w-3xl mx-auto text-center">
-            <span className="text-[#E31937] font-semibold text-sm uppercase tracking-wider">Tentang Kami</span>
+            <span className="text-[#E31937] font-semibold text-sm uppercase tracking-wider">{t('about.title')}</span>
             <h2 className="text-3xl md:text-4xl font-bold text-white mt-2 mb-6">
-              {g('about_title', 'Tentang PKAG Event')}
+              {g('about_title', language === 'en' ? 'About PKAG Event' : 'Tentang PKAG Event')}
             </h2>
             <p className="text-white/80 leading-relaxed text-lg mb-8">
-              {g('about_description', 'PKAG ASTRA Event adalah platform registrasi event yang memudahkan Anda untuk menemukan, mendaftar, dan mengelola kehadiran di berbagai acara resmi PKAG ASTRA.')}
+              {g('about_description', language === 'en' 
+                ? 'PKAG ASTRA Event is an event registration platform that makes it easy for you to discover, register, and manage attendance at various official PKAG ASTRA events.'
+                : 'PKAG ASTRA Event adalah platform registrasi event yang memudahkan Anda untuk menemukan, mendaftar, dan mengelola kehadiran di berbagai acara resmi PKAG ASTRA.')}
             </p>
             
             {/* Contact & Social */}
