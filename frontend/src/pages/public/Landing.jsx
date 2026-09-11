@@ -214,8 +214,8 @@ export default function Landing() {
                   onClick={() => setSelectedImage(img)}
                 >
                   <img 
-                    src={img.image_url} 
-                    alt={img.caption || 'Gallery image'} 
+                    src={img.image_path} 
+                    alt={img.title_id || img.title_en || 'Gallery image'} 
                     className="w-full h-full object-cover"
                   />
                 </div>
@@ -243,8 +243,8 @@ export default function Landing() {
           </button>
           <div className="relative max-w-4xl w-full">
             <img 
-              src={selectedImage.image_url} 
-              alt={selectedImage.caption || ''}
+              src={selectedImage.image_path} 
+              alt={selectedImage.title_id || selectedImage.title_en || ''}
               className="w-full h-auto max-h-[80vh] object-contain rounded-lg"
               onClick={(e) => e.stopPropagation()}
             />
