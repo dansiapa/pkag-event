@@ -1,10 +1,37 @@
 import { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
-import { Calendar, Users, CheckCircle, Image, ArrowRight } from 'lucide-react';
+import { Link, useOutletContext } from 'react-router-dom';
 import { Card } from '../../components/ui';
 import api from '../../utils/api';
 
+// SVG Icons
+const CalendarIcon = ({ className }) => (
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+    <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>
+  </svg>
+);
+const UsersIcon = ({ className }) => (
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+    <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+  </svg>
+);
+const CheckCircleIcon = ({ className }) => (
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+    <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/>
+  </svg>
+);
+const ImageIcon = ({ className }) => (
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+    <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/>
+  </svg>
+);
+const ArrowRightIcon = ({ className }) => (
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+    <line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/>
+  </svg>
+);
+
 export default function Dashboard() {
+  const { isAdmin } = useOutletContext() || {};
   const [stats, setStats] = useState({ events: 0, registrations: 0, checkedIn: 0, gallery: 0 });
 
   useEffect(() => {
@@ -19,18 +46,20 @@ export default function Dashboard() {
   }, []);
 
   const statCards = [
-    { label: 'Total Event', value: stats.events, icon: Calendar, color: 'bg-[#002B5C]' },
-    { label: 'Pendaftaran', value: stats.registrations, icon: Users, color: 'bg-[#E31937]' },
-    { label: 'Check-in', value: stats.checkedIn, icon: CheckCircle, color: 'bg-green-600' },
-    { label: 'Galeri', value: stats.gallery, icon: Image, color: 'bg-amber-500' },
+    { label: 'Total Event', value: stats.events, icon: CalendarIcon, color: 'bg-[#002B5C]' },
+    { label: 'Pendaftaran', value: stats.registrations, icon: UsersIcon, color: 'bg-[#E31937]' },
+    { label: 'Check-in', value: stats.checkedIn, icon: CheckCircleIcon, color: 'bg-green-600' },
+    { label: 'Galeri', value: stats.gallery, icon: ImageIcon, color: 'bg-amber-500' },
   ];
 
-  const menuItems = [
-    { to: '/admin/events', label: 'Kelola Event', desc: 'Buat dan atur event', icon: Calendar, iconBg: 'bg-[#002B5C]/10 text-[#002B5C]' },
-    { to: '/admin/gallery', label: 'Galeri', desc: 'Upload foto event', icon: Image, iconBg: 'bg-[#E31937]/10 text-[#E31937]' },
-    { to: '/admin/users', label: 'Pengguna', desc: 'Kelola admin & officer', icon: Users, iconBg: 'bg-green-100 text-green-600' },
-    { to: '/officer/scanner', label: 'Scanner', desc: 'Scan tiket peserta', icon: CheckCircle, iconBg: 'bg-amber-100 text-amber-600' },
+  const allMenuItems = [
+    { to: '/admin/events', label: 'Kelola Event', desc: 'Buat dan atur event', icon: CalendarIcon, iconBg: 'bg-[#002B5C]/10 text-[#002B5C]', adminOnly: false },
+    { to: '/admin/gallery', label: 'Galeri', desc: 'Upload foto event', icon: ImageIcon, iconBg: 'bg-[#E31937]/10 text-[#E31937]', adminOnly: false },
+    { to: '/admin/users', label: 'Pengguna', desc: 'Kelola admin & officer', icon: UsersIcon, iconBg: 'bg-green-100 text-green-600', adminOnly: true },
+    { to: '/officer/scanner', label: 'Scanner', desc: 'Scan tiket peserta', icon: CheckCircleIcon, iconBg: 'bg-amber-100 text-amber-600', adminOnly: false },
   ];
+
+  const menuItems = allMenuItems.filter(item => !item.adminOnly || isAdmin);
 
   return (
     <div className="animate-in">
@@ -71,7 +100,7 @@ export default function Dashboard() {
                 <p className="font-semibold text-[#002B5C]">{item.label}</p>
                 <p className="text-xs text-gray-500 truncate">{item.desc}</p>
               </div>
-              <ArrowRight className="w-5 h-5 text-gray-300 group-hover:text-[#002B5C] transition-colors" />
+              <ArrowRightIcon className="w-5 h-5 text-gray-300 group-hover:text-[#002B5C] transition-colors" />
             </Link>
           ))}
         </div>

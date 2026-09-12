@@ -1,12 +1,33 @@
 import { useState, useEffect } from 'react';
-import { Plus, Edit, Trash2, Shield, User, ScanLine } from 'lucide-react';
+import { Plus, Edit, Trash2 } from 'lucide-react';
 import { Card, Button, Modal, Input, Loading, toast } from '../../components/ui';
 import api from '../../utils/api';
 
+// SVG Icons untuk role
+const AdminIcon = () => (
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5">
+    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+  </svg>
+);
+
+const OfficerIcon = () => (
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5">
+    <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
+    <circle cx="12" cy="7" r="4"/>
+  </svg>
+);
+
+const UsherIcon = () => (
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5">
+    <path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/>
+    <rect x="7" y="7" width="10" height="10" rx="1"/>
+  </svg>
+);
+
 const roleConfig = {
-  admin: { icon: Shield, color: 'blue', label: 'Administrator' },
-  officer: { icon: User, color: 'gray', label: 'Officer' },
-  usher: { icon: ScanLine, color: 'purple', label: 'Usher' }
+  admin: { icon: AdminIcon, bgClass: 'bg-blue-100', textClass: 'text-blue-600', label: 'Administrator' },
+  officer: { icon: OfficerIcon, bgClass: 'bg-gray-100', textClass: 'text-gray-600', label: 'Officer' },
+  usher: { icon: UsherIcon, bgClass: 'bg-purple-100', textClass: 'text-purple-600', label: 'Usher' }
 };
 
 export default function AdminUsers() {
@@ -78,8 +99,8 @@ export default function AdminUsers() {
           const RoleIcon = role.icon;
           return (
             <Card key={user.id} className="p-4 flex items-center gap-4">
-              <div className={`w-12 h-12 rounded-full flex items-center justify-center bg-${role.color}-100 text-${role.color}-600`}>
-                <RoleIcon className="w-5 h-5" />
+              <div className={`w-12 h-12 rounded-full flex items-center justify-center ${role.bgClass} ${role.textClass}`}>
+                <RoleIcon />
               </div>
               <div className="flex-1">
                 <h3 className="font-semibold">{user.full_name}</h3>
