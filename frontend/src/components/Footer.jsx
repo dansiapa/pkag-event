@@ -1,4 +1,4 @@
-import { Mail, Phone, MapPin, Instagram, Youtube } from 'lucide-react';
+import { MailIcon, PhoneIcon, MapPinIcon, InstagramIcon, YoutubeIcon } from './icons';
 import { useLanguageStore } from '../hooks/useLanguage';
 
 export function Footer({ settings = {} }) {
@@ -33,19 +33,19 @@ export function Footer({ settings = {} }) {
             <div className="flex flex-wrap items-center justify-center gap-6 text-sm text-white/70">
               {g('contact_email') && (
                 <a href={`mailto:${g('contact_email')}`} className="flex items-center gap-2 hover:text-white transition-colors">
-                  <Mail className="w-4 h-4" />
+                  <MailIcon className="w-4 h-4" />
                   <span>{g('contact_email')}</span>
                 </a>
               )}
               {g('contact_phone') && (
                 <a href={`tel:${g('contact_phone')}`} className="flex items-center gap-2 hover:text-white transition-colors">
-                  <Phone className="w-4 h-4" />
+                  <PhoneIcon className="w-4 h-4" />
                   <span>{g('contact_phone')}</span>
                 </a>
               )}
               {g('contact_address') && (
                 <div className="flex items-center gap-2">
-                  <MapPin className="w-4 h-4" />
+                  <MapPinIcon className="w-4 h-4" />
                   <span>{g('contact_address')}</span>
                 </div>
               )}
@@ -57,13 +57,13 @@ export function Footer({ settings = {} }) {
                 {g('social_instagram') && (
                   <a href={g('social_instagram')} target="_blank" rel="noopener noreferrer" 
                      className="w-10 h-10 rounded-lg bg-white/10 flex items-center justify-center text-white/70 hover:bg-[#E31937] hover:text-white transition-all">
-                    <Instagram className="w-5 h-5" />
+                    <InstagramIcon className="w-5 h-5" />
                   </a>
                 )}
                 {g('social_youtube') && (
                   <a href={g('social_youtube')} target="_blank" rel="noopener noreferrer"
                      className="w-10 h-10 rounded-lg bg-white/10 flex items-center justify-center text-white/70 hover:bg-[#E31937] hover:text-white transition-all">
-                    <Youtube className="w-5 h-5" />
+                    <YoutubeIcon className="w-5 h-5" />
                   </a>
                 )}
               </div>

@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useParams } from 'react-router-dom';
-import { CheckCircle, Clock } from 'lucide-react';
+import { CheckCircleIcon, ClockIcon } from '../../components/icons';
 import { useLanguageStore } from '../../hooks/useLanguage';
 import { Navbar } from '../../components/Navbar';
 import { Loading } from '../../components/ui';
@@ -90,11 +90,11 @@ export default function Ticket() {
               <span className="text-gray-500">{t('ticket.status')}</span>
               {isCheckedIn ? (
                 <span className="flex items-center gap-1 text-green-600 font-medium">
-                  <CheckCircle className="w-4 h-4" />{t('ticket.checkedIn')}
+                  <CheckCircleIcon className="w-4 h-4" />{t('ticket.checkedIn')}
                 </span>
               ) : (
                 <span className="flex items-center gap-1 text-blue-600 font-medium">
-                  <Clock className="w-4 h-4" />{t('ticket.confirmed')}
+                  <ClockIcon className="w-4 h-4" />{t('ticket.confirmed')}
                 </span>
               )}
             </div>

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { X, ZoomIn } from 'lucide-react';
+import { XIcon, ZoomInIcon } from './icons';
 
 export function Gallery({ images, lang = 'id' }) {
   const [selectedImage, setSelectedImage] = useState(null);
@@ -29,7 +29,7 @@ export function Gallery({ images, lang = 'id' }) {
                 </p>
               </div>
               <div className="absolute top-4 right-4">
-                <ZoomIn className="w-6 h-6 text-white" />
+                <ZoomInIcon className="w-6 h-6 text-white" />
               </div>
             </div>
           </div>
@@ -46,7 +46,7 @@ export function Gallery({ images, lang = 'id' }) {
             onClick={() => setSelectedImage(null)}
             className="absolute top-4 right-4 p-2 rounded-full bg-white/10 hover:bg-white/20 transition-colors"
           >
-            <X className="w-6 h-6 text-white" />
+            <XIcon className="w-6 h-6 text-white" />
           </button>
           
           <img

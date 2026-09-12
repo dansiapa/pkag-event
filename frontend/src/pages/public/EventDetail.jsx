@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import { Calendar, MapPin, Users, ArrowLeft, ExternalLink } from 'lucide-react';
+import { CalendarIcon, MapPinIcon, UsersIcon, ArrowLeftIcon, ExternalLinkIcon } from '../../components/icons';
 import { useLanguageStore } from '../../hooks/useLanguage';
 import { Navbar } from '../../components/Navbar';
 import { Footer } from '../../components/Footer';
@@ -51,7 +51,7 @@ export default function EventDetail() {
           <div className="absolute inset-0 flex items-end">
             <div className="max-w-6xl mx-auto px-4 pb-8 w-full animate-in">
               <Link to="/events" className="inline-flex items-center gap-2 text-white/80 hover:text-white mb-4 text-sm">
-                <ArrowLeft className="w-4 h-4" />{t('common.back')}
+                <ArrowLeftIcon className="w-4 h-4" />{t('common.back')}
               </Link>
               <h1 className="text-2xl md:text-4xl font-bold text-white">{name}</h1>
             </div>
@@ -72,7 +72,7 @@ export default function EventDetail() {
               <div className="bg-white rounded-xl p-5 border border-slate-200 sticky top-20 animate-in">
                 <div className="space-y-4 mb-6">
                   <div className="flex items-start gap-3">
-                    <Calendar className="w-5 h-5 text-blue-600 mt-0.5" />
+                    <CalendarIcon className="w-5 h-5 text-blue-600 mt-0.5" />
                     <div>
                       <p className="font-medium text-slate-900 text-sm">{t('events.date')}</p>
                       <p className="text-slate-500 text-sm">{formatDate(event.event_date)}</p>
@@ -80,21 +80,21 @@ export default function EventDetail() {
                   </div>
                   {event.location && (
                     <div className="flex items-start gap-3">
-                      <MapPin className="w-5 h-5 text-blue-600 mt-0.5" />
+                      <MapPinIcon className="w-5 h-5 text-blue-600 mt-0.5" />
                       <div>
                         <p className="font-medium text-slate-900 text-sm">{t('events.location')}</p>
                         <p className="text-slate-500 text-sm">{event.location}</p>
                         {event.location_url && (
                           <a href={event.location_url} target="_blank" rel="noopener noreferrer"
                             className="text-blue-600 text-sm inline-flex items-center gap-1 hover:underline mt-1">
-                            Lihat Peta <ExternalLink className="w-3 h-3" />
+                            Lihat Peta <ExternalLinkIcon className="w-3 h-3" />
                           </a>
                         )}
                       </div>
                     </div>
                   )}
                   <div className="flex items-start gap-3">
-                    <Users className="w-5 h-5 text-blue-600 mt-0.5" />
+                    <UsersIcon className="w-5 h-5 text-blue-600 mt-0.5" />
                     <div>
                       <p className="font-medium text-slate-900 text-sm">{language === 'id' ? 'Kapasitas' : 'Capacity'}</p>
                       <p className="text-slate-500 text-sm">{event.available_tickets} / {event.total_tickets} {t('events.seatsLeft')}</p>

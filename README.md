@@ -2,24 +2,24 @@
 
 Platform registrasi event **gratis** untuk PKAG ASTRA. Memudahkan pengelolaan acara, pendaftaran peserta, dan check-in dengan QR code.
 
-## 🎯 Features
+## Features
 
 ### Public (Peserta)
-- 🎫 Lihat daftar event yang tersedia
-- 📝 Registrasi event dengan form sederhana (GRATIS)
-- 📱 E-Ticket digital dengan QR code
-- 🌐 Mendukung bahasa Indonesia & English
-- 📋 Dynamic forms untuk survey/feedback
+- Lihat daftar event yang tersedia
+- Registrasi event dengan form sederhana (GRATIS)
+- E-Ticket digital dengan QR code
+- Mendukung bahasa Indonesia & English
+- Dynamic forms untuk survey/feedback
 
 ### Admin Panel
-- 📊 Dashboard statistik event
-- 📅 Kelola event (CRUD) dengan poster upload
-- 👥 Kelola pengguna (Admin/Officer/Usher)
-- 🖼️ Kelola galeri foto dengan auto-compress
-- 📋 Dynamic Forms builder (survey, feedback, dll)
-- 🎨 Theme customization
-- ⚙️ Pengaturan website (bilingual)
-- 📥 Export data ke CSV
+- Dashboard statistik event
+- Kelola event (CRUD) dengan poster upload
+- Kelola pengguna (Admin/Officer/Usher)
+- Kelola galeri foto dengan auto-compress
+- Dynamic Forms builder (survey, feedback, dll)
+- Theme customization
+- Pengaturan website (bilingual)
+- Export data ke CSV
 
 ### Role-based Access Control
 | Role | Akses |
@@ -29,11 +29,11 @@ Platform registrasi event **gratis** untuk PKAG ASTRA. Memudahkan pengelolaan ac
 | **Usher** | Scanner only - check-in peserta |
 
 ### Officer/Usher
-- 📷 Scan QR code untuk check-in peserta
-- ✅ Manual check-in dengan kode tiket
-- 📈 Lihat statistik check-in real-time
+- Scan QR code untuk check-in peserta
+- Manual check-in dengan kode tiket
+- Lihat statistik check-in real-time
 
-## 🔐 Security Features
+## Security Features
 
 - SQL Injection Protection (Parameterized queries)
 - XSS Protection (Input sanitization)
@@ -45,7 +45,7 @@ Platform registrasi event **gratis** untuk PKAG ASTRA. Memudahkan pengelolaan ac
 - HTTP Security Headers (helmet.js)
 - Account Lockout (After 5 failed attempts)
 
-## 🏗 Tech Stack
+## Tech Stack
 
 ### Backend
 - Node.js + Express.js
@@ -61,13 +61,13 @@ Platform registrasi event **gratis** untuk PKAG ASTRA. Memudahkan pengelolaan ac
 - React Router DOM
 - Axios
 - html5-qrcode (QR Scanner)
-- Lucide React (Icons)
+- Inline SVG Icons
 
 ### Deployment
 - Vercel (Frontend + Serverless API)
 - Turso (Database)
 
-## 🚀 Quick Start
+## Quick Start
 
 ### Prerequisites
 - Node.js v18+
@@ -100,12 +100,12 @@ cd ../frontend && npm install && npm run build
 
 5. Deploy ke Vercel atau jalankan `vercel dev`
 
-## 🔑 Default Login
+## Default Login
 
 - **Username:** `adminpkag`
 - **Password:** `Pkag2026Astra`
 
-## 📁 Project Structure
+## Project Structure
 
 ```
 pkag-event/
@@ -120,6 +120,7 @@ pkag-event/
 ├── frontend/
 │   ├── src/
 │   │   ├── components/     # Reusable components
+│   │   │   └── icons/      # Inline SVG icons
 │   │   ├── pages/          # Public, Admin, Officer pages
 │   │   ├── hooks/          # Custom hooks
 │   │   └── locales/        # i18n (ID/EN)
@@ -128,7 +129,7 @@ pkag-event/
 └── README.md
 ```
 
-## 🔌 API Endpoints
+## API Endpoints
 
 ### Public
 - `GET /api/events` - List active events
@@ -154,7 +155,7 @@ pkag-event/
 - `POST /api/checkin/:eventId/:code` - Check-in
 - `GET /api/checkin/stats/:eventId` - Check-in stats
 
-## ⚙️ Environment Variables
+## Environment Variables
 
 ```env
 TURSO_DATABASE_URL=libsql://your-db.turso.io
@@ -163,7 +164,7 @@ JWT_SECRET=your-secret-key
 BLOB_READ_WRITE_TOKEN=your-vercel-blob-token
 ```
 
-## 📋 Dynamic Forms
+## Dynamic Forms
 
 Buat custom forms untuk survey, feedback, polling dengan field types:
 - Text, Textarea, Email, Phone, Number, Date
@@ -172,6 +173,6 @@ Buat custom forms untuk survey, feedback, polling dengan field types:
 - Conditional logic (show/hide based on answer)
 - Export responses ke CSV
 
-## 📄 License
+## License
 
 MIT License - PKAG ASTRA 2026

@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Plus, Edit, Trash2 } from 'lucide-react';
+import { PlusIcon, EditIcon, TrashIcon } from '../../components/icons';
 import { Card, Button, Modal, Input, Loading, toast } from '../../components/ui';
 import api from '../../utils/api';
 
@@ -89,7 +89,7 @@ export default function AdminUsers() {
       <div className="flex items-center justify-between mb-6">
         <h1 className="text-2xl font-bold">Pengguna</h1>
         <Button onClick={() => { setEditing(null); setForm({ username: '', password: '', full_name: '', email: '', role: 'officer' }); setShowModal(true); }}>
-          <Plus className="w-4 h-4 mr-2" />Tambah
+          <PlusIcon className="w-4 h-4 mr-2" />Tambah
         </Button>
       </div>
 
@@ -110,8 +110,8 @@ export default function AdminUsers() {
                 {user.is_active ? 'Aktif' : 'Nonaktif'}
               </span>
               <div className="flex gap-2">
-                <Button variant="ghost" size="sm" onClick={() => handleEdit(user)}><Edit className="w-4 h-4" /></Button>
-                <Button variant="ghost" size="sm" onClick={() => handleDelete(user.id)}><Trash2 className="w-4 h-4 text-red-500" /></Button>
+                <Button variant="ghost" size="sm" onClick={() => handleEdit(user)}><EditIcon className="w-4 h-4" /></Button>
+                <Button variant="ghost" size="sm" onClick={() => handleDelete(user.id)}><TrashIcon className="w-4 h-4 text-red-500" /></Button>
               </div>
             </Card>
           );

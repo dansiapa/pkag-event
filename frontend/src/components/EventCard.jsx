@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { Calendar, MapPin, Users } from 'lucide-react';
+import { CalendarIcon, MapPinIcon, UsersIcon } from './icons';
 import { useLanguageStore } from '../hooks/useLanguage';
 
 export function EventCard({ event }) {
@@ -32,7 +32,7 @@ export function EventCard({ event }) {
             />
           ) : (
             <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-[#002B5C] to-[#003d7a]">
-              <Calendar className="w-12 h-12 text-white/50" />
+              <CalendarIcon className="w-12 h-12 text-white/50" />
             </div>
           )}
           {isFull && (
@@ -52,17 +52,17 @@ export function EventCard({ event }) {
           </h3>
           <div className="space-y-2 text-sm text-gray-500">
             <div className="flex items-center gap-2">
-              <Calendar className="w-4 h-4 text-[#002B5C]" />
+              <CalendarIcon className="w-4 h-4 text-[#002B5C]" />
               <span>{formatDate(event.event_date)}</span>
             </div>
             {event.location && (
               <div className="flex items-center gap-2">
-                <MapPin className="w-4 h-4 text-[#002B5C]" />
+                <MapPinIcon className="w-4 h-4 text-[#002B5C]" />
                 <span className="truncate">{event.location}</span>
               </div>
             )}
             <div className="flex items-center gap-2">
-              <Users className="w-4 h-4 text-[#002B5C]" />
+              <UsersIcon className="w-4 h-4 text-[#002B5C]" />
               <span>{event.total_tickets - event.available_tickets} / {event.total_tickets} peserta</span>
             </div>
           </div>

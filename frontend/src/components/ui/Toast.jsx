@@ -1,4 +1,4 @@
-import { CheckCircle, XCircle, AlertCircle, Info, X } from 'lucide-react';
+import { CheckCircleIcon, XCircleIcon, AlertCircleIcon, InfoIcon, XIcon } from '../icons';
 import { create } from 'zustand';
 
 export const useToastStore = create((set, get) => ({
@@ -27,10 +27,10 @@ export const toast = {
 };
 
 const icons = {
-  success: CheckCircle,
-  error: XCircle,
-  warning: AlertCircle,
-  info: Info
+  success: CheckCircleIcon,
+  error: XCircleIcon,
+  warning: AlertCircleIcon,
+  info: InfoIcon
 };
 
 const styles = {
@@ -65,7 +65,7 @@ export function ToastContainer() {
               onClick={() => removeToast(t.id)} 
               className="p-1 hover:bg-black/5 rounded transition-colors"
             >
-              <X className="w-4 h-4" />
+              <XIcon className="w-4 h-4" />
             </button>
           </div>
         );

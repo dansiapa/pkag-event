@@ -1,4 +1,4 @@
-import { X } from 'lucide-react';
+import { XIcon } from '../icons';
 import { useEffect } from 'react';
 
 export function Modal({ isOpen, onClose, title, children, size = 'md' }) {
@@ -33,7 +33,7 @@ export function Modal({ isOpen, onClose, title, children, size = 'md' }) {
               onClick={onClose} 
               className="p-1.5 rounded-lg text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors"
             >
-              <X className="w-5 h-5" />
+              <XIcon className="w-5 h-5" />
             </button>
           </div>
         )}

@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { Html5Qrcode } from 'html5-qrcode';
-import { CheckCircle, XCircle, AlertCircle, Camera, RefreshCw, ArrowLeft, Search, Users, AlertTriangle } from 'lucide-react';
+import { CheckCircleIcon, XCircleIcon, AlertCircleIcon, CameraIcon, RefreshIcon, ArrowLeftIcon, SearchIcon, UsersIcon, AlertTriangleIcon } from '../../components/icons';
 import { Link } from 'react-router-dom';
 import { Card, Button, toast } from '../../components/ui';
 import { useAuthStore } from '../../hooks/useAuth';
@@ -152,7 +152,7 @@ export default function Scanner() {
     <div className="min-h-screen bg-slate-50">
       <div className="bg-white border-b border-slate-200 px-4 py-3 flex items-center gap-3">
         <Link to="/admin" className="p-2 hover:bg-slate-100 rounded-lg">
-          <ArrowLeft className="w-5 h-5 text-slate-600" />
+          <ArrowLeftIcon className="w-5 h-5 text-slate-600" />
         </Link>
         <h1 className="font-semibold text-slate-900">Scanner Check-in</h1>
       </div>
@@ -161,7 +161,7 @@ export default function Scanner() {
         {/* HTTPS Warning */}
         {!isHttps && (
           <div className="mb-4 p-3 bg-yellow-50 border border-yellow-200 rounded-lg flex gap-3">
-            <AlertTriangle className="w-5 h-5 text-yellow-600 flex-shrink-0 mt-0.5" />
+            <AlertTriangleIcon className="w-5 h-5 text-yellow-600 flex-shrink-0 mt-0.5" />
             <div className="text-sm">
               <p className="font-medium text-yellow-800">Kamera memerlukan HTTPS</p>
               <p className="text-yellow-700">Akses via localhost atau aktifkan HTTPS untuk menggunakan kamera.</p>
@@ -218,7 +218,7 @@ export default function Scanner() {
                 className="flex-1 px-3 py-2 border border-slate-300 rounded-lg font-mono uppercase"
               />
               <Button type="submit" loading={processing} disabled={!manualCode.trim()}>
-                <Search className="w-4 h-4" />
+                <SearchIcon className="w-4 h-4" />
               </Button>
             </form>
           </Card>
@@ -241,10 +241,10 @@ export default function Scanner() {
 
           {!scanning && !result && (
             <div className="text-center py-8">
-              <Camera className="w-16 h-16 mx-auto text-slate-300 mb-4" />
+              <CameraIcon className="w-16 h-16 mx-auto text-slate-300 mb-4" />
               <p className="text-slate-500 mb-4">Scan QR code atau gunakan input manual</p>
               <Button onClick={startScanner} disabled={!selectedEvent || !isHttps}>
-                <Camera className="w-4 h-4 mr-2" />Mulai Scan
+                <CameraIcon className="w-4 h-4 mr-2" />Mulai Scan
               </Button>
               {!isHttps && (
                 <p className="text-xs text-slate-400 mt-2">Gunakan input manual jika kamera tidak tersedia</p>
@@ -263,9 +263,9 @@ export default function Scanner() {
           
           {result && (
             <div className="text-center py-6">
-              {result.type === 'success' && <CheckCircle className="w-16 h-16 mx-auto text-green-500 mb-4" />}
-              {result.type === 'warning' && <AlertCircle className="w-16 h-16 mx-auto text-yellow-500 mb-4" />}
-              {result.type === 'error' && <XCircle className="w-16 h-16 mx-auto text-red-500 mb-4" />}
+              {result.type === 'success' && <CheckCircleIcon className="w-16 h-16 mx-auto text-green-500 mb-4" />}
+              {result.type === 'warning' && <AlertCircleIcon className="w-16 h-16 mx-auto text-yellow-500 mb-4" />}
+              {result.type === 'error' && <XCircleIcon className="w-16 h-16 mx-auto text-red-500 mb-4" />}
               
               {result.data?.full_name && <p className="font-semibold text-lg">{result.data.full_name}</p>}
               {result.data?.organization && <p className="text-slate-500 text-sm">{result.data.organization}</p>}
@@ -275,7 +275,7 @@ export default function Scanner() {
               
               <div className="flex gap-2 justify-center mt-4">
                 <Button onClick={() => { resetScan(); startScanner(); }}>
-                  <RefreshCw className="w-4 h-4 mr-2" />Scan Lagi
+                  <RefreshIcon className="w-4 h-4 mr-2" />Scan Lagi
                 </Button>
                 <Button variant="secondary" onClick={resetScan}>Input Manual</Button>
               </div>

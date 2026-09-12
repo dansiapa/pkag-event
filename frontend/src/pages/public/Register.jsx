@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Check, Calendar, MapPin, Minus, Plus } from 'lucide-react';
+import { ArrowLeftIcon, CheckIcon, CalendarIcon, MapPinIcon, MinusIcon, PlusIcon } from '../../components/icons';
 import { useLanguageStore } from '../../hooks/useLanguage';
 import { Navbar } from '../../components/Navbar';
 import { Button, Input, Loading } from '../../components/ui';
@@ -75,7 +75,7 @@ export default function Register() {
         <div className="pt-20 pb-12 px-4 flex items-center justify-center">
           <div className="bg-white rounded-xl border border-slate-200 p-8 max-w-md w-full text-center animate-in">
             <div className="w-14 h-14 bg-emerald-100 rounded-full flex items-center justify-center mx-auto mb-4">
-              <Check className="w-7 h-7 text-emerald-600" />
+              <CheckIcon className="w-7 h-7 text-emerald-600" />
             </div>
             <h2 className="text-xl font-bold text-slate-900 mb-1">Pendaftaran Berhasil!</h2>
             <p className="text-slate-500 mb-6">
@@ -111,7 +111,7 @@ export default function Register() {
             onClick={() => navigate(-1)} 
             className="flex items-center gap-2 text-slate-500 hover:text-slate-900 mb-6 text-sm transition-colors"
           >
-            <ArrowLeft className="w-4 h-4" />
+            <ArrowLeftIcon className="w-4 h-4" />
             Kembali
           </button>
           
@@ -121,12 +121,12 @@ export default function Register() {
               <h1 className="font-bold text-slate-900 mb-2">{name}</h1>
               <div className="flex flex-wrap gap-4 text-sm text-slate-500">
                 <div className="flex items-center gap-1.5">
-                  <Calendar className="w-4 h-4" />
+                  <CalendarIcon className="w-4 h-4" />
                   {formatDate(event.event_date)}
                 </div>
                 {event.location && (
                   <div className="flex items-center gap-1.5">
-                    <MapPin className="w-4 h-4" />
+                    <MapPinIcon className="w-4 h-4" />
                     {event.location}
                   </div>
                 )}
@@ -182,7 +182,7 @@ export default function Register() {
                       disabled={form.ticket_count <= 1}
                       className="w-10 h-10 rounded-lg border border-slate-200 flex items-center justify-center hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed"
                     >
-                      <Minus className="w-4 h-4" />
+                      <MinusIcon className="w-4 h-4" />
                     </button>
                     <span className="text-xl font-semibold w-8 text-center">{form.ticket_count}</span>
                     <button
@@ -191,7 +191,7 @@ export default function Register() {
                       disabled={form.ticket_count >= 2}
                       className="w-10 h-10 rounded-lg border border-slate-200 flex items-center justify-center hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed"
                     >
-                      <Plus className="w-4 h-4" />
+                      <PlusIcon className="w-4 h-4" />
                     </button>
                     <span className="text-sm text-slate-500">
                       {language === 'id' ? 'Maks. 2 tiket per orang' : 'Max. 2 tickets per person'}

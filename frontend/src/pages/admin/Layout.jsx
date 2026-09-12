@@ -1,19 +1,19 @@
 import { useState } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { LayoutDashboard, Calendar, Image, Users, Settings, LogOut, Menu, X, QrCode, ClipboardList, Palette, FileText } from 'lucide-react';
+import { LayoutDashboardIcon, CalendarIcon, ImageIcon, UsersIcon, SettingsIcon, LogOutIcon, MenuIcon, XIcon, QrCodeIcon, ClipboardListIcon, PaletteIcon, FileTextIcon } from '../../components/icons';
 import { useAuthStore } from '../../hooks/useAuth';
 
 // Menu items with role access
 // admin: full access, officer: view only, usher: scanner only
 const allMenuItems = [
-  { path: '/admin', icon: LayoutDashboard, label: 'Dashboard', roles: ['admin', 'officer'] },
-  { path: '/admin/events', icon: Calendar, label: 'Event', roles: ['admin', 'officer'] },
-  { path: '/admin/registrations', icon: ClipboardList, label: 'Pendaftaran', roles: ['admin', 'officer'] },
-  { path: '/admin/forms', icon: FileText, label: 'Forms', roles: ['admin', 'officer'] },
-  { path: '/admin/gallery', icon: Image, label: 'Galeri', roles: ['admin', 'officer'] },
-  { path: '/admin/users', icon: Users, label: 'Pengguna', roles: ['admin'] },
-  { path: '/admin/theme', icon: Palette, label: 'Tema', roles: ['admin'] },
-  { path: '/admin/settings', icon: Settings, label: 'Pengaturan', roles: ['admin'] },
+  { path: '/admin', icon: LayoutDashboardIcon, label: 'Dashboard', roles: ['admin', 'officer'] },
+  { path: '/admin/events', icon: CalendarIcon, label: 'Event', roles: ['admin', 'officer'] },
+  { path: '/admin/registrations', icon: ClipboardListIcon, label: 'Pendaftaran', roles: ['admin', 'officer'] },
+  { path: '/admin/forms', icon: FileTextIcon, label: 'Forms', roles: ['admin', 'officer'] },
+  { path: '/admin/gallery', icon: ImageIcon, label: 'Galeri', roles: ['admin', 'officer'] },
+  { path: '/admin/users', icon: UsersIcon, label: 'Pengguna', roles: ['admin'] },
+  { path: '/admin/theme', icon: PaletteIcon, label: 'Tema', roles: ['admin'] },
+  { path: '/admin/settings', icon: SettingsIcon, label: 'Pengaturan', roles: ['admin'] },
 ];
 
 export default function AdminLayout() {
@@ -50,7 +50,7 @@ export default function AdminLayout() {
       {/* Mobile Header */}
       <div className="lg:hidden fixed top-0 left-0 right-0 h-14 bg-[#002B5C] z-40 flex items-center px-4">
         <button onClick={() => setSidebarOpen(true)} className="p-2 text-white hover:bg-white/10 rounded-lg transition-colors">
-          <Menu className="w-5 h-5" />
+          <MenuIcon className="w-5 h-5" />
         </button>
         <span className="ml-3 font-bold text-white">PKAG Admin</span>
       </div>
@@ -73,7 +73,7 @@ export default function AdminLayout() {
             <span className="font-bold text-white">PKAG Admin</span>
           </div>
           <button onClick={() => setSidebarOpen(false)} className="lg:hidden p-1 text-white/70 hover:text-white rounded transition-colors">
-            <X className="w-5 h-5" />
+            <XIcon className="w-5 h-5" />
           </button>
         </div>
 
@@ -104,7 +104,7 @@ export default function AdminLayout() {
                   : 'text-white/70 hover:bg-white/10 hover:text-white'
               }`}
             >
-              <QrCode className="w-5 h-5" />
+              <QrCodeIcon className="w-5 h-5" />
               <span>Scanner</span>
             </Link>
           </div>
@@ -124,7 +124,7 @@ export default function AdminLayout() {
             onClick={handleLogout}
             className="flex items-center gap-3 w-full px-4 py-2.5 text-sm font-medium text-white/70 hover:bg-[#E31937] hover:text-white rounded-lg transition-all duration-200"
           >
-            <LogOut className="w-5 h-5" />
+            <LogOutIcon className="w-5 h-5" />
             <span>Keluar</span>
           </button>
         </div>

@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import { CheckCircle, AlertCircle, ArrowLeft } from 'lucide-react';
+import { CheckCircleIcon, AlertCircleIcon, ArrowLeftIcon } from '../../components/icons';
 import { Card, Button, Input, Loading, toast } from '../../components/ui';
 import { useLanguageStore } from '../../hooks/useLanguage';
 import api from '../../utils/api';
@@ -63,7 +63,7 @@ export default function FormPage() {
   
   if (error) return (
     <div className="min-h-screen flex items-center justify-center p-4">
-      <Card className="p-8 text-center max-w-md"><AlertCircle className="w-16 h-16 text-red-500 mx-auto mb-4" />
+      <Card className="p-8 text-center max-w-md"><AlertCircleIcon className="w-16 h-16 text-red-500 mx-auto mb-4" />
         <h1 className="text-xl font-bold mb-2">{t('Form Tidak Ditemukan', 'Form Not Found')}</h1>
         <p className="text-gray-500 mb-4">{error}</p>
         <Link to="/"><Button>{t('Kembali', 'Back')}</Button></Link>
@@ -73,7 +73,7 @@ export default function FormPage() {
 
   if (submitted) return (
     <div className="min-h-screen flex items-center justify-center p-4">
-      <Card className="p-8 text-center max-w-md"><CheckCircle className="w-16 h-16 text-green-500 mx-auto mb-4" />
+      <Card className="p-8 text-center max-w-md"><CheckCircleIcon className="w-16 h-16 text-green-500 mx-auto mb-4" />
         <h1 className="text-xl font-bold mb-2">{t('Berhasil!', 'Success!')}</h1>
         <p className="text-gray-500 mb-4">{t(form.success_message_id, form.success_message_en)}</p>
         <Link to="/"><Button>{t('Kembali', 'Back')}</Button></Link>
@@ -84,7 +84,7 @@ export default function FormPage() {
   return (
     <div className="min-h-screen bg-gray-50 py-8 px-4">
       <div className="max-w-2xl mx-auto">
-        <Link to="/" className="inline-flex items-center text-gray-500 hover:text-gray-700 mb-4"><ArrowLeft className="w-4 h-4 mr-1" />{t('Kembali', 'Back')}</Link>
+        <Link to="/" className="inline-flex items-center text-gray-500 hover:text-gray-700 mb-4"><ArrowLeftIcon className="w-4 h-4 mr-1" />{t('Kembali', 'Back')}</Link>
         <Card className="p-6">
           <h1 className="text-2xl font-bold mb-2">{t(form.title_id, form.title_en)}</h1>
           {form.description_id && <p className="text-gray-500 mb-6">{t(form.description_id, form.description_en)}</p>}

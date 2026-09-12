@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Download, Search, Users, Ticket, CheckCircle, Clock } from 'lucide-react';
+import { DownloadIcon, SearchIcon, UsersIcon, TicketIcon, CheckCircleIcon } from '../../components/icons';
 import { Card, Button, Loading, toast } from '../../components/ui';
 import api from '../../utils/api';
 
@@ -43,7 +43,7 @@ export default function AdminRegistrations() {
     <div>
       <div className="flex items-center justify-between mb-6">
         <h1 className="text-2xl font-bold">Data Pendaftaran</h1>
-        {selectedEvent && <Button onClick={handleExport}><Download className="w-4 h-4 mr-2" />Export CSV</Button>}
+        {selectedEvent && <Button onClick={handleExport}><DownloadIcon className="w-4 h-4 mr-2" />Export CSV</Button>}
       </div>
       <Card className="p-4 mb-6">
         <label className="block text-sm font-medium mb-2">Pilih Event</label>
@@ -54,16 +54,19 @@ export default function AdminRegistrations() {
       </Card>
       {selectedEvent && (<>
         <div className="grid grid-cols-3 gap-4 mb-6">
-          {[{icon: Users, val: stats.total, label: 'Pendaftar', color: 'blue'}, {icon: Ticket, val: stats.tickets, label: 'Total Tiket', color: 'green'},
-            {icon: CheckCircle, val: stats.checkedIn, label: 'Check-in', color: 'purple'}].map((s,i) => (
+          {[
+            {icon: UsersIcon, val: stats.total, label: 'Pendaftar', bgClass: 'bg-blue-100', textClass: 'text-blue-600'}, 
+            {icon: TicketIcon, val: stats.tickets, label: 'Total Tiket', bgClass: 'bg-green-100', textClass: 'text-green-600'},
+            {icon: CheckCircleIcon, val: stats.checkedIn, label: 'Check-in', bgClass: 'bg-purple-100', textClass: 'text-purple-600'}
+          ].map((s,i) => (
             <Card key={i} className="p-4"><div className="flex items-center gap-3">
-              <div className={`w-10 h-10 rounded-lg bg-${s.color}-100 flex items-center justify-center`}><s.icon className={`w-5 h-5 text-${s.color}-600`} /></div>
+              <div className={`w-10 h-10 rounded-lg ${s.bgClass} flex items-center justify-center`}><s.icon className={`w-5 h-5 ${s.textClass}`} /></div>
               <div><p className="text-2xl font-bold">{s.val}</p><p className="text-sm text-gray-500">{s.label}</p></div>
             </div></Card>
           ))}
         </div>
         <div className="relative mb-4">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
+          <SearchIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
           <input type="text" placeholder="Cari..." value={search} onChange={e => setSearch(e.target.value)} className="w-full pl-10 pr-4 py-2 border rounded-lg" />
         </div>
         {loading ? <Loading /> : !filtered.length ? <Card className="p-8 text-center text-gray-500">Belum ada data</Card> : (

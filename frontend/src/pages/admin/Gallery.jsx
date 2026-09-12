@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useOutletContext } from 'react-router-dom';
-import { Plus, Trash2 } from 'lucide-react';
+import { PlusIcon, TrashIcon } from '../../components/icons';
 import { Card, Button, Modal, Input, Loading, toast } from '../../components/ui';
 import api from '../../utils/api';
 import { compressImage } from '../../utils/imageCompressor';
@@ -84,7 +84,7 @@ export default function AdminGallery() {
       <div className="flex items-center justify-between mb-6">
         <h1 className="text-2xl font-bold">Galeri</h1>
         {isAdmin && (
-          <Button onClick={() => setShowModal(true)}><Plus className="w-4 h-4 mr-2" />Tambah Foto</Button>
+          <Button onClick={() => setShowModal(true)}><PlusIcon className="w-4 h-4 mr-2" />Tambah Foto</Button>
         )}
       </div>
 
@@ -99,7 +99,7 @@ export default function AdminGallery() {
               <img src={item.image_path} alt={item.title_en || item.title_id} className="w-full h-full object-cover" />
               {isAdmin && (
                 <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2">
-                  <Button variant="danger" size="sm" onClick={() => handleDelete(item.id)}><Trash2 className="w-4 h-4" /></Button>
+                  <Button variant="danger" size="sm" onClick={() => handleDelete(item.id)}><TrashIcon className="w-4 h-4" /></Button>
                 </div>
               )}
               {(item.title_en || item.title_id) && (

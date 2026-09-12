@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useOutletContext } from 'react-router-dom';
-import { Plus, Edit, Trash2, Users, ToggleLeft, ToggleRight, Upload, X } from 'lucide-react';
+import { PlusIcon, EditIcon, TrashIcon, UsersIcon, ToggleLeftIcon, ToggleRightIcon, UploadIcon, XIcon } from '../../components/icons';
 import { Card, Button, Modal, Input, Loading, toast } from '../../components/ui';
 import api from '../../utils/api';
 
@@ -99,7 +99,7 @@ export default function AdminEvents() {
         <h1 className="text-2xl font-bold">Events</h1>
         {isAdmin && (
           <Button onClick={() => { setEditing(null); setForm({ name_id: '', name_en: '', description_id: '', description_en: '', event_date: '', location: '', total_tickets: 100 }); setPosterFile(null); setPosterPreview(null); setShowModal(true); }}>
-            <Plus className="w-4 h-4 mr-2" />Tambah Event
+            <PlusIcon className="w-4 h-4 mr-2" />Tambah Event
           </Button>
         )}
       </div>
@@ -127,7 +127,7 @@ export default function AdminEvents() {
                 <p className="text-sm text-gray-500">{new Date(event.event_date).toLocaleDateString('id-ID')}</p>
               </div>
               <div className="flex items-center gap-2 text-sm text-gray-500">
-                <Users className="w-4 h-4" />
+                <UsersIcon className="w-4 h-4" />
                 <span>{event.available_tickets}/{event.total_tickets}</span>
               </div>
               {isAdmin && (
@@ -138,16 +138,16 @@ export default function AdminEvents() {
                     title={event.is_active ? 'Nonaktifkan' : 'Aktifkan'}
                   >
                     {event.is_active ? (
-                      <ToggleRight className="w-5 h-5 text-green-500" />
+                      <ToggleRightIcon className="w-5 h-5 text-green-500" />
                     ) : (
-                      <ToggleLeft className="w-5 h-5 text-gray-400" />
+                      <ToggleLeftIcon className="w-5 h-5 text-gray-400" />
                     )}
                   </button>
                   <button onClick={() => handleEdit(event)} className="p-2 hover:bg-gray-100 rounded-lg">
-                    <Edit className="w-4 h-4 text-gray-600" />
+                    <EditIcon className="w-4 h-4 text-gray-600" />
                   </button>
                   <button onClick={() => handleDelete(event.id)} className="p-2 hover:bg-gray-100 rounded-lg">
-                    <Trash2 className="w-4 h-4 text-red-500" />
+                    <TrashIcon className="w-4 h-4 text-red-500" />
                   </button>
                 </div>
               )}
@@ -177,12 +177,12 @@ export default function AdminEvents() {
                   <div className="relative">
                     <img src={posterPreview} alt="Preview" className="w-32 h-20 object-cover rounded-lg border" />
                     <button type="button" onClick={clearPoster} className="absolute -top-2 -right-2 p-1 bg-red-500 text-white rounded-full">
-                      <X className="w-3 h-3" />
+                      <XIcon className="w-3 h-3" />
                     </button>
                   </div>
                 ) : (
                   <label className="flex items-center gap-2 px-4 py-2 border-2 border-dashed border-gray-300 rounded-lg cursor-pointer hover:border-blue-500 transition-colors">
-                    <Upload className="w-5 h-5 text-gray-400" />
+                    <UploadIcon className="w-5 h-5 text-gray-400" />
                     <span className="text-sm text-gray-500">Pilih gambar</span>
                     <input type="file" ref={fileInputRef} accept="image/*" onChange={handleFileChange} className="hidden" />
                   </label>

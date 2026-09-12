@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useOutletContext } from 'react-router-dom';
-import { Plus, Edit, Trash2, Eye, FileText, Copy, BarChart, Download } from 'lucide-react';
+import { PlusIcon, EditIcon, TrashIcon, EyeIcon, FileTextIcon, CopyIcon, BarChartIcon, DownloadIcon } from '../../components/icons';
 import { Card, Button, Modal, Input, Loading, toast } from '../../components/ui';
 import api from '../../utils/api';
 
@@ -69,24 +69,24 @@ export default function AdminForms() {
       <div className="flex items-center justify-between mb-6">
         <h1 className="text-2xl font-bold">Dynamic Forms</h1>
         {isAdmin && (
-          <Button onClick={() => { setForm(emptyForm); setEditingForm(null); setShowModal(true); }}><Plus className="w-4 h-4 mr-2" />Buat Form</Button>
+          <Button onClick={() => { setForm(emptyForm); setEditingForm(null); setShowModal(true); }}><PlusIcon className="w-4 h-4 mr-2" />Buat Form</Button>
         )}
       </div>
 
       {forms.length === 0 ? (
-        <Card className="p-12 text-center text-gray-500"><FileText className="w-12 h-12 mx-auto mb-4 opacity-50" /><p>Belum ada form.</p></Card>
+        <Card className="p-12 text-center text-gray-500"><FileTextIcon className="w-12 h-12 mx-auto mb-4 opacity-50" /><p>Belum ada form.</p></Card>
       ) : (
         <div className="grid gap-4">{forms.map(f => (
           <Card key={f.id} className="p-4 flex items-center justify-between">
             <div><h3 className="font-semibold">{f.title_id}</h3><p className="text-sm text-gray-500">{f.field_count} fields · {f.response_count} responses</p></div>
             <div className="flex gap-2">
-              <Button variant="secondary" size="sm" onClick={() => copyLink(f.slug)}><Copy className="w-4 h-4" /></Button>
-              <Button variant="secondary" size="sm" onClick={() => handleViewResponses(f)}><BarChart className="w-4 h-4" /></Button>
-              <Button variant="secondary" size="sm" onClick={() => window.open(`/form/${f.slug}`, '_blank')}><Eye className="w-4 h-4" /></Button>
+              <Button variant="secondary" size="sm" onClick={() => copyLink(f.slug)}><CopyIcon className="w-4 h-4" /></Button>
+              <Button variant="secondary" size="sm" onClick={() => handleViewResponses(f)}><BarChartIcon className="w-4 h-4" /></Button>
+              <Button variant="secondary" size="sm" onClick={() => window.open(`/form/${f.slug}`, '_blank')}><EyeIcon className="w-4 h-4" /></Button>
               {isAdmin && (
                 <>
-                  <Button variant="secondary" size="sm" onClick={() => handleEdit(f)}><Edit className="w-4 h-4" /></Button>
-                  <Button variant="danger" size="sm" onClick={() => handleDelete(f.id)}><Trash2 className="w-4 h-4" /></Button>
+                  <Button variant="secondary" size="sm" onClick={() => handleEdit(f)}><EditIcon className="w-4 h-4" /></Button>
+                  <Button variant="danger" size="sm" onClick={() => handleDelete(f.id)}><TrashIcon className="w-4 h-4" /></Button>
                 </>
               )}
             </div>
@@ -118,10 +118,10 @@ function FormModal({ show, onClose, form, setForm, onSubmit, saving, editing, fi
           <label className="flex items-center gap-2"><input type="checkbox" checked={form.allow_multiple} onChange={e => setForm({...form, allow_multiple: e.target.checked})} />Allow Multiple</label>
         </div>
         <div className="border-t pt-4">
-          <div className="flex justify-between mb-3"><h3 className="font-semibold">Fields</h3><Button type="button" size="sm" onClick={addField}><Plus className="w-4 h-4 mr-1" />Add</Button></div>
+          <div className="flex justify-between mb-3"><h3 className="font-semibold">Fields</h3><Button type="button" size="sm" onClick={addField}><PlusIcon className="w-4 h-4 mr-1" />Add</Button></div>
           {form.fields.map((field, i) => (
             <div key={i} className="p-3 mb-2 bg-gray-50 rounded border">
-              <div className="flex justify-between mb-2"><span className="text-xs text-gray-500">#{i+1}</span><button type="button" onClick={() => removeField(i)} className="text-red-500"><Trash2 className="w-4 h-4" /></button></div>
+              <div className="flex justify-between mb-2"><span className="text-xs text-gray-500">#{i+1}</span><button type="button" onClick={() => removeField(i)} className="text-red-500"><TrashIcon className="w-4 h-4" /></button></div>
               <div className="grid grid-cols-3 gap-2 mb-2">
                 <select value={field.field_type} onChange={e => updateField(i, 'field_type', e.target.value)} className="px-2 py-1 border rounded text-sm">{fieldTypes.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}</select>
                 <input placeholder="Label ID" value={field.label_id} onChange={e => updateField(i, 'label_id', e.target.value)} className="px-2 py-1 border rounded text-sm" />
@@ -185,7 +185,7 @@ function ResponsesModal({ show, onClose, title, responses }) {
       {responses.responses.length === 0 ? <p className="text-center text-gray-500 py-8">Belum ada response</p> : (
         <>
           <div className="flex justify-end mb-4">
-            <Button size="sm" onClick={exportCSV}><Download className="w-4 h-4 mr-2" />Export CSV</Button>
+            <Button size="sm" onClick={exportCSV}><DownloadIcon className="w-4 h-4 mr-2" />Export CSV</Button>
           </div>
           <div className="overflow-x-auto max-h-[60vh]">
             <table className="w-full text-sm">

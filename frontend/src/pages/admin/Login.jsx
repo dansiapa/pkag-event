@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { LogIn } from 'lucide-react';
+import { LogInIcon } from '../../components/icons';
 import { Button, Input, toast } from '../../components/ui';
 import { useAuthStore } from '../../hooks/useAuth';
 
@@ -41,7 +41,7 @@ export default function Login() {
           <div className="p-8">
             <div className="text-center mb-8">
               <div className="w-16 h-16 bg-[#002B5C] rounded-xl flex items-center justify-center mx-auto mb-4 shadow-lg">
-                <LogIn className="w-8 h-8 text-white" />
+                <LogInIcon className="w-8 h-8 text-white" />
               </div>
               <h1 className="text-2xl font-bold text-[#002B5C]">Admin Login</h1>
               <p className="text-gray-500 text-sm mt-2">Masuk ke panel administrasi</p>

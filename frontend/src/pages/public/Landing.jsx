@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { ArrowRight, X, Clock } from 'lucide-react';
+import { ArrowRightIcon, XIcon, ClockIcon } from '../../components/icons';
 import { useLanguageStore } from '../../hooks/useLanguage';
 import { Navbar } from '../../components/Navbar';
 import { Footer } from '../../components/Footer';
@@ -120,7 +120,7 @@ export default function Landing() {
               <a href="#event">
                 <Button variant="accent" size="lg">
                   {g('hero_cta_primary', 'Jelajahi Event')} 
-                  <ArrowRight className="w-5 h-5" />
+                  <ArrowRightIcon className="w-5 h-5" />
                 </Button>
               </a>
             </div>
@@ -143,7 +143,7 @@ export default function Landing() {
             <div className="bg-white rounded-2xl p-6 md:p-8 shadow-[0_1px_3px_rgba(0,43,92,0.08),0_4px_12px_rgba(0,43,92,0.05)] mb-8">
               <div className="text-center mb-6">
                 <div className="flex items-center justify-center gap-2 text-[#E31937] font-semibold text-sm uppercase tracking-wider mb-2">
-                  <Clock className="w-4 h-4" />
+                  <ClockIcon className="w-4 h-4" />
                   <span>{t('countdown.upcoming')}</span>
                 </div>
                 <h3 className="text-xl md:text-2xl font-bold text-[#002B5C]">
@@ -239,7 +239,7 @@ export default function Landing() {
             onClick={() => setSelectedImage(null)}
             className="absolute top-4 right-4 p-2 rounded-full bg-white/10 hover:bg-white/20 transition-colors"
           >
-            <X className="w-6 h-6 text-white" />
+            <XIcon className="w-6 h-6 text-white" />
           </button>
           <div className="relative max-w-4xl w-full">
             <img 
