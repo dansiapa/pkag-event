@@ -9,15 +9,26 @@ Platform registrasi event **gratis** untuk PKAG ASTRA. Memudahkan pengelolaan ac
 - 📝 Registrasi event dengan form sederhana (GRATIS)
 - 📱 E-Ticket digital dengan QR code
 - 🌐 Mendukung bahasa Indonesia & English
+- 📋 Dynamic forms untuk survey/feedback
 
-### Admin
+### Admin Panel
 - 📊 Dashboard statistik event
-- 📅 Kelola event (CRUD)
-- 👥 Kelola pengguna/officer
-- 🖼️ Kelola galeri foto
-- ⚙️ Pengaturan website
+- 📅 Kelola event (CRUD) dengan poster upload
+- 👥 Kelola pengguna (Admin/Officer/Usher)
+- 🖼️ Kelola galeri foto dengan auto-compress
+- 📋 Dynamic Forms builder (survey, feedback, dll)
+- 🎨 Theme customization
+- ⚙️ Pengaturan website (bilingual)
+- 📥 Export data ke CSV
 
-### Officer
+### Role-based Access Control
+| Role | Akses |
+|------|-------|
+| **Admin** | Full CRUD - kelola semua data |
+| **Officer** | View only - lihat data tanpa edit |
+| **Usher** | Scanner only - check-in peserta |
+
+### Officer/Usher
 - 📷 Scan QR code untuk check-in peserta
 - ✅ Manual check-in dengan kode tiket
 - 📈 Lihat statistik check-in real-time
@@ -38,7 +49,7 @@ Platform registrasi event **gratis** untuk PKAG ASTRA. Memudahkan pengelolaan ac
 
 ### Backend
 - Node.js + Express.js
-- SQL.js (SQLite in-memory dengan persistence)
+- Turso (libSQL) - Cloud SQLite database
 - JWT Authentication
 - bcrypt.js untuk password hashing
 - QRCode generation
@@ -52,11 +63,16 @@ Platform registrasi event **gratis** untuk PKAG ASTRA. Memudahkan pengelolaan ac
 - html5-qrcode (QR Scanner)
 - Lucide React (Icons)
 
+### Deployment
+- Vercel (Frontend + Serverless API)
+- Turso (Database)
+
 ## 🚀 Quick Start
 
 ### Prerequisites
 - Node.js v18+
 - npm atau yarn
+- Turso account (free tier)
 
 ### Installation
 
@@ -66,30 +82,23 @@ git clone https://github.com/dansiapa/pkag-event.git
 cd pkag-event
 ```
 
-2. Install dependencies
+2. Setup Turso database
 ```bash
-# Backend
-cd backend
-npm install
-
-# Frontend
-cd ../frontend
-npm install
+turso auth login
+turso db create pkag-event
+turso db show pkag-event --url  # Copy URL
+turso db tokens create pkag-event  # Copy token
 ```
 
-3. Build frontend
+3. Install dependencies & build
 ```bash
-cd frontend
-npm run build
+cd api && npm install
+cd ../frontend && npm install && npm run build
 ```
 
-4. Start server
-```bash
-cd backend
-node app.js
-```
+4. Set environment variables di Vercel atau `.env`
 
-5. Akses aplikasi di `http://localhost:3001`
+5. Deploy ke Vercel atau jalankan `vercel dev`
 
 ## 🔑 Default Login
 
@@ -100,40 +109,22 @@ node app.js
 
 ```
 pkag-event/
-├── backend/
-│   ├── app.js              # Entry point
+├── api/
+│   ├── index.js            # API entry point
 │   ├── config.js           # Configuration
 │   ├── database/
-│   │   ├── db.js           # Database wrapper
+│   │   ├── db.js           # Turso database wrapper
 │   │   └── schema.sql      # Database schema
-│   ├── middleware/
-│   │   ├── auth.js         # JWT authentication
-│   │   ├── rateLimiter.js  # Rate limiting
-│   │   ├── upload.js       # File upload
-│   │   └── validator.js    # Input validation
-│   ├── routes/
-│   │   ├── auth.js         # Auth routes
-│   │   ├── events.js       # Public event routes
-│   │   ├── eventsAdmin.js  # Admin event routes
-│   │   ├── registrations.js # Registration routes
-│   │   ├── checkin.js      # Check-in routes
-│   │   ├── gallery.js      # Gallery routes
-│   │   ├── settings.js     # Settings routes
-│   │   └── users.js        # User management
-│   └── utils/
-│       ├── helpers.js      # Helper functions
-│       └── qr.js           # QR code generation
+│   ├── middleware/         # Auth, rate limit, upload, validator
+│   └── routes/             # API routes
 ├── frontend/
 │   ├── src/
 │   │   ├── components/     # Reusable components
-│   │   ├── pages/
-│   │   │   ├── public/     # Public pages
-│   │   │   ├── admin/      # Admin pages
-│   │   │   └── officer/    # Officer pages
+│   │   ├── pages/          # Public, Admin, Officer pages
 │   │   ├── hooks/          # Custom hooks
-│   │   ├── locales/        # i18n translations
-│   │   └── utils/          # Utilities
+│   │   └── locales/        # i18n (ID/EN)
 │   └── dist/               # Built files
+├── vercel.json             # Vercel config
 └── README.md
 ```
 
@@ -146,6 +137,8 @@ pkag-event/
 - `GET /api/registrations/ticket/:code` - Get ticket info
 - `GET /api/settings` - Get site settings
 - `GET /api/gallery` - Get gallery photos
+- `GET /api/forms` - List public forms
+- `POST /api/forms/:slug/submit` - Submit form response
 
 ### Auth
 - `POST /api/auth/login` - Login
@@ -153,29 +146,31 @@ pkag-event/
 - `POST /api/auth/refresh` - Refresh token
 
 ### Admin (Protected)
-- `GET /api/events/admin/all` - All events
-- `POST /api/events` - Create event
-- `PUT /api/events/:id` - Update event
-- `DELETE /api/events/:id` - Delete event
-- `GET /api/users` - List users
-- `POST /api/users` - Create user
-- `PUT /api/settings` - Update settings
+- Events, Users, Gallery, Settings CRUD
+- `POST /api/forms` - Create form
+- `GET /api/forms/:id/responses` - Get responses (+ CSV export)
 
-### Officer (Protected)
+### Officer/Usher (Protected)
 - `POST /api/checkin/:eventId/:code` - Check-in
-- `POST /api/checkin/undo/:eventId/:code` - Undo check-in
 - `GET /api/checkin/stats/:eventId` - Check-in stats
 
 ## ⚙️ Environment Variables
 
-Buat file `.env` di folder backend (opsional):
-
 ```env
-NODE_ENV=production
-PORT=3001
+TURSO_DATABASE_URL=libsql://your-db.turso.io
+TURSO_AUTH_TOKEN=your-token
 JWT_SECRET=your-secret-key
-COOKIE_SECRET=your-cookie-secret
+BLOB_READ_WRITE_TOKEN=your-vercel-blob-token
 ```
+
+## 📋 Dynamic Forms
+
+Buat custom forms untuk survey, feedback, polling dengan field types:
+- Text, Textarea, Email, Phone, Number, Date
+- Select, Radio, Checkbox, Rating (1-5)
+- Heading & Paragraph (display only)
+- Conditional logic (show/hide based on answer)
+- Export responses ke CSV
 
 ## 📄 License
 
