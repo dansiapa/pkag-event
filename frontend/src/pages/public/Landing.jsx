@@ -140,7 +140,7 @@ export default function Landing() {
         <div className="max-w-6xl mx-auto px-4">
           {/* Countdown for upcoming event */}
           {upcomingEvent && (
-            <div className="bg-white rounded-2xl p-6 md:p-8 shadow-[0_1px_3px_rgba(0,43,92,0.08),0_4px_12px_rgba(0,43,92,0.05)] mb-8">
+            <div className="mb-8">
               <div className="text-center mb-6">
                 <div className="flex items-center justify-center gap-2 text-[#E31937] font-semibold text-sm uppercase tracking-wider mb-2">
                   <ClockIcon className="w-4 h-4" />
@@ -157,7 +157,7 @@ export default function Landing() {
                 </p>
               </div>
               
-              <div className="grid grid-cols-4 gap-3 md:gap-6 max-w-lg mx-auto">
+              <div className="grid grid-cols-4 gap-3 md:gap-5 max-w-lg mx-auto">
                 {[
                   { value: countdown.days, label: t('countdown.days') },
                   { value: countdown.hours, label: t('countdown.hours') },
@@ -165,7 +165,7 @@ export default function Landing() {
                   { value: countdown.seconds, label: t('countdown.seconds') },
                 ].map((item, i) => (
                   <div key={i} className="text-center">
-                    <div className="bg-[#002B5C] text-white rounded-xl p-3 md:p-4 mb-2">
+                    <div className="bg-[#002B5C] text-white rounded-xl p-3 md:p-4 mb-2 shadow-sm">
                       <span className="text-2xl md:text-4xl font-bold">
                         {String(item.value).padStart(2, '0')}
                       </span>
