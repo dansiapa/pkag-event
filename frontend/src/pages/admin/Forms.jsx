@@ -12,8 +12,8 @@ const fieldTypes = [
   { value: 'rating', label: 'Rating' }, { value: 'heading', label: 'Heading' },
 ];
 
-const emptyForm = { title_id: '', title_en: '', description_id: '', description_en: '', is_public: true, allow_multiple: false, fields: [] };
-const emptyField = { field_type: 'text', label_id: '', label_en: '', options: [], is_required: false };
+const emptyForm = { title_id: '', description_id: '', is_public: true, allow_multiple: false, fields: [] };
+const emptyField = { field_type: 'text', label_id: '', options: [], is_required: false };
 
 export default function AdminForms() {
   const { isAdmin } = useOutletContext() || {};
@@ -46,10 +46,11 @@ export default function AdminForms() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!form.title_id || !form.title_en) { toast.error('Judul wajib diisi'); return; }
+    if (!form.title_id) { toast.error('Judul wajib diisi'); return; }
     setSaving(true);
+    const cleaned = { ...form, title_en: form.title_en || form.title_id, success_message_en: form.success_message_en || form.success_message_id };
     try {
-      editingForm ? await api.put(`/forms/${editingForm.id}`, form) : await api.post('/forms', form);
+      editingForm ? await api.put(`/forms/${editingForm.id}`, cleaned) : await api.post('/forms', cleaned);
       toast.success('Berhasil'); setShowModal(false); setForm(emptyForm); setEditingForm(null); fetchForms();
     } catch (err) { toast.error(err.response?.data?.message || 'Gagal'); }
     finally { setSaving(false); }
@@ -105,13 +106,11 @@ function FormModal({ show, onClose, form, setForm, onSubmit, saving, editing, fi
   return (
     <Modal isOpen={show} onClose={onClose} title={editing ? 'Edit Form' : 'Buat Form'} size="xl">
       <form onSubmit={onSubmit} className="space-y-4 max-h-[70vh] overflow-y-auto pr-2">
-        <div className="grid grid-cols-2 gap-4">
-          <Input label="Judul (ID)*" value={form.title_id} onChange={e => setForm({...form, title_id: e.target.value})} />
-          <Input label="Judul (EN)*" value={form.title_en} onChange={e => setForm({...form, title_en: e.target.value})} />
+        <div className="grid grid-cols-1 gap-4">
+          <Input label="Judul*" value={form.title_id} onChange={e => setForm({...form, title_id: e.target.value})} />
         </div>
-        <div className="grid grid-cols-2 gap-4">
-          <Input label="Deskripsi (ID)" value={form.description_id||''} onChange={e => setForm({...form, description_id: e.target.value})} />
-          <Input label="Deskripsi (EN)" value={form.description_en||''} onChange={e => setForm({...form, description_en: e.target.value})} />
+        <div className="grid grid-cols-1 gap-4">
+          <Input label="Deskripsi" value={form.description_id||''} onChange={e => setForm({...form, description_id: e.target.value})} />
         </div>
         <div className="flex gap-4">
           <label className="flex items-center gap-2"><input type="checkbox" checked={form.is_public} onChange={e => setForm({...form, is_public: e.target.checked})} />Public</label>
@@ -122,12 +121,56 @@ function FormModal({ show, onClose, form, setForm, onSubmit, saving, editing, fi
           {form.fields.map((field, i) => (
             <div key={i} className="p-3 mb-2 bg-gray-50 rounded border">
               <div className="flex justify-between mb-2"><span className="text-xs text-gray-500">#{i+1}</span><button type="button" onClick={() => removeField(i)} className="text-red-500"><TrashIcon className="w-4 h-4" /></button></div>
-              <div className="grid grid-cols-3 gap-2 mb-2">
+              <div className="grid grid-cols-2 gap-2 mb-2">
                 <select value={field.field_type} onChange={e => updateField(i, 'field_type', e.target.value)} className="px-2 py-1 border rounded text-sm">{fieldTypes.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}</select>
-                <input placeholder="Label ID" value={field.label_id} onChange={e => updateField(i, 'label_id', e.target.value)} className="px-2 py-1 border rounded text-sm" />
-                <input placeholder="Label EN" value={field.label_en} onChange={e => updateField(i, 'label_en', e.target.value)} className="px-2 py-1 border rounded text-sm" />
+                <input placeholder="Label" value={field.label_id} onChange={e => updateField(i, 'label_id', e.target.value)} className="px-2 py-1 border rounded text-sm" />
               </div>
-              {['select','radio','checkbox'].includes(field.field_type) && <input placeholder="Options (comma separated)" value={(field.options||[]).join(', ')} onChange={e => updateField(i, 'options', e.target.value.split(',').map(s=>s.trim()).filter(Boolean))} className="w-full px-2 py-1 border rounded text-sm mb-2" />}
+              {['select', 'radio', 'checkbox'].includes(field.field_type) && (
+                <div className="mb-2 p-2 bg-gray-50 rounded border border-dashed">
+                  <div className="flex justify-between items-center mb-2">
+                    <span className="text-xs font-semibold text-gray-600 uppercase">Opsi Dropdown/Pilihan:</span>
+                    <Button 
+                      type="button" 
+                      size="xs" 
+                      onClick={() => {
+                        const newOptions = [...(field.options || []), `Option ${(field.options || []).length + 1}`];
+                        updateField(i, 'options', newOptions);
+                      }}
+                    >
+                      + Tambah Opsi
+                    </Button>
+                  </div>
+                  <div className="space-y-1 max-h-40 overflow-y-auto pr-1">
+                    {(field.options || []).map((opt, optIdx) => (
+                      <div key={optIdx} className="flex gap-1">
+                        <input
+                          value={opt}
+                          onChange={(e) => {
+                            const newOptions = [...field.options];
+                            newOptions[optIdx] = e.target.value;
+                            updateField(i, 'options', newOptions);
+                          }}
+                          className="flex-1 px-2 py-1 border rounded text-sm"
+                          placeholder={`Opsi ${optIdx + 1}`}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const newOptions = field.options.filter((_, idx) => idx !== optIdx);
+                            updateField(i, 'options', newOptions);
+                          }}
+                          className="p-1 text-red-500 hover:bg-red-50 rounded"
+                        >
+                          <TrashIcon className="w-4 h-4" />
+                        </button>
+                      </div>
+                    ))}
+                    {(field.options || []).length === 0 && (
+                      <p className="text-xs text-gray-400 text-center py-2">Belum ada opsi. Klik Tambah Opsi.</p>
+                    )}
+                  </div>
+                </div>
+              )}
               <label className="flex items-center gap-1 text-sm"><input type="checkbox" checked={field.is_required} onChange={e => updateField(i, 'is_required', e.target.checked)} />Required</label>
             </div>
           ))}
