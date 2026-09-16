@@ -47,12 +47,19 @@ export default function AdminForms() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!form.title_id) { toast.error('Judul wajib diisi'); return; }
+    const emptyLabel = form.fields.findIndex(f => !f.label_id || !f.label_id.trim());
+    if (emptyLabel !== -1) { toast.error(`Label field #${emptyLabel + 1} wajib diisi`); return; }
     setSaving(true);
-    const cleaned = { ...form, title_en: form.title_en || form.title_id, success_message_en: form.success_message_en || form.success_message_id };
+    const cleaned = {
+      ...form,
+      title_en: form.title_en || form.title_id,
+      success_message_en: form.success_message_en || form.success_message_id,
+      fields: form.fields.map(f => ({ ...f, label_id: f.label_id.trim(), label_en: f.label_en || f.label_id.trim() }))
+    };
     try {
       editingForm ? await api.put(`/forms/${editingForm.id}`, cleaned) : await api.post('/forms', cleaned);
       toast.success('Berhasil'); setShowModal(false); setForm(emptyForm); setEditingForm(null); fetchForms();
-    } catch (err) { toast.error(err.response?.data?.message || 'Gagal'); }
+    } catch (err) { toast.error(err.response?.data?.message || err.response?.data?.errors?.[0]?.message || 'Gagal menyimpan form'); }
     finally { setSaving(false); }
   };
 

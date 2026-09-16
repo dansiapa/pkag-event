@@ -50,14 +50,14 @@ router.get('/admin/:id', authenticateToken, requireAdmin, async (req, res) => {
 router.post('/', authenticateToken, requireAdmin, sanitizeAll, async (req, res) => {
   try {
     const { title_id, title_en, description_id, description_en, success_message_id, success_message_en, is_public, allow_multiple, start_date, end_date, fields } = req.body;
-    if (!title_id || !title_en) return res.status(400).json({ success: false, message: 'Title is required' });
+    if (!title_id) return res.status(400).json({ success: false, message: 'Title is required' });
     
-    const slug = generateSlug(title_en);
+    const slug = generateSlug(title_id);
     const result = await db.prepare(`
       INSERT INTO forms (slug, title_id, title_en, description_id, description_en, success_message_id, success_message_en, is_public, allow_multiple, start_date, end_date, created_by)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(slug, title_id, title_en, description_id || null, description_en || null,
-      success_message_id || 'Terima kasih!', success_message_en || 'Thank you!',
+    `).run(slug, title_id, title_en || title_id, description_id || null, description_en || description_id || null,
+      success_message_id || 'Terima kasih!', success_message_en || success_message_id || 'Thank you!',
       is_public !== false ? 1 : 0, allow_multiple ? 1 : 0, start_date || null, end_date || null, req.user.id);
     
     const formId = result.lastInsertRowid;
@@ -68,7 +68,7 @@ router.post('/', authenticateToken, requireAdmin, sanitizeAll, async (req, res) 
         await db.prepare(`
           INSERT INTO form_fields (form_id, field_type, label_id, label_en, placeholder_id, placeholder_en, options, is_required, display_order, condition_field_id, condition_operator, condition_value)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `).run(formId, f.field_type, f.label_id, f.label_en, f.placeholder_id || null, f.placeholder_en || null,
+        `).run(formId, f.field_type, f.label_id, f.label_en || f.label_id, f.placeholder_id || null, f.placeholder_en || null,
           f.options ? JSON.stringify(f.options) : null, f.is_required ? 1 : 0, i,
           f.condition_field_id || null, f.condition_operator || null, f.condition_value || null);
       }
@@ -92,8 +92,8 @@ router.put('/:id', authenticateToken, requireAdmin, sanitizeAll, async (req, res
     
     await db.prepare(`
       UPDATE forms SET title_id=?, title_en=?, description_id=?, description_en=?, success_message_id=?, success_message_en=?, is_active=?, is_public=?, allow_multiple=?, start_date=?, end_date=?, updated_at=CURRENT_TIMESTAMP WHERE id=?
-    `).run(title_id ?? existing.title_id, title_en ?? existing.title_en, description_id ?? existing.description_id, description_en ?? existing.description_en,
-      success_message_id ?? existing.success_message_id, success_message_en ?? existing.success_message_en,
+    `).run(title_id ?? existing.title_id, title_en || title_id || existing.title_en, description_id ?? existing.description_id, description_en || description_id || existing.description_en,
+      success_message_id ?? existing.success_message_id, success_message_en || success_message_id || existing.success_message_en,
       is_active ?? existing.is_active, is_public ?? existing.is_public, allow_multiple ?? existing.allow_multiple,
       start_date ?? existing.start_date, end_date ?? existing.end_date, id);
     
@@ -104,7 +104,7 @@ router.put('/:id', authenticateToken, requireAdmin, sanitizeAll, async (req, res
         await db.prepare(`
           INSERT INTO form_fields (form_id, field_type, label_id, label_en, placeholder_id, placeholder_en, options, is_required, display_order, condition_field_id, condition_operator, condition_value)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `).run(id, f.field_type, f.label_id, f.label_en, f.placeholder_id || null, f.placeholder_en || null,
+        `).run(id, f.field_type, f.label_id, f.label_en || f.label_id, f.placeholder_id || null, f.placeholder_en || null,
           f.options ? JSON.stringify(f.options) : null, f.is_required ? 1 : 0, i,
           f.condition_field_id || null, f.condition_operator || null, f.condition_value || null);
       }
