@@ -35,6 +35,9 @@ router.put('/',
       const updates = req.body;
       
       for (const [key, value] of Object.entries(updates)) {
+        // Dukung dua bentuk nilai:
+        // 1) object { id, en } untuk setting multilingual
+        // 2) string langsung (mis. theme)
         if (typeof value === 'object' && value !== null) {
           await db.prepare(`
             INSERT INTO settings (key, value_id, value_en, updated_at)
@@ -44,6 +47,14 @@ router.put('/',
               value_en = excluded.value_en,
               updated_at = CURRENT_TIMESTAMP
           `).run(key, value.id || null, value.en || null);
+        } else if (typeof value === 'string') {
+          await db.prepare(`
+            INSERT INTO settings (key, value_id, value_en, updated_at)
+            VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+            ON CONFLICT(key) DO UPDATE SET
+              value_id = excluded.value_id,
+              updated_at = CURRENT_TIMESTAMP
+          `).run(key, value, value);
         }
       }
       

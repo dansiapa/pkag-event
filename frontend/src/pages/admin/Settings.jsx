@@ -25,36 +25,72 @@ const defaultSettings = {
   contact_email: { id: '', en: '' },
   contact_phone: { id: '', en: '' },
   contact_address: { id: '', en: '' },
+  social_instagram: { id: '', en: '' },
+  social_youtube: { id: '', en: '' },
   theme: { id: 'default', en: '' },
+};
+
+// Normalisasi nilai dari API: string (theme) tetap didukung
+const normalize = (value) => {
+  if (value === undefined || value === null) return { id: '', en: '' };
+  if (typeof value === 'string') return { id: value, en: value };
+  return { id: value.id || '', en: value.en || '' };
 };
 
 export default function AdminSettings() {
   const [settings, setSettings] = useState(defaultSettings);
+  const [saved, setSaved] = useState({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [activeTab, setActiveTab] = useState('site');
 
-  useEffect(() => {
+  const loadSettings = () =>
     api.get('/settings').then(res => {
       const data = res.data.data || {};
       const merged = { ...defaultSettings };
-      Object.keys(merged).forEach(key => {
-        if (data[key]) merged[key] = { id: data[key].id || '', en: data[key].en || '' };
-      });
+      Object.keys(merged).forEach(key => { merged[key] = normalize(data[key]); });
       setSettings(merged);
+      // Simpan snapshot nilai tersimpan untuk deteksi perubahan
+      const snapshot = {};
+      Object.keys(merged).forEach(key => {
+        const v = data[key];
+        snapshot[key] = typeof v === 'string' ? v : JSON.stringify({ id: v?.id ?? '', en: v?.en ?? '' });
+      });
+      setSaved(snapshot);
     }).catch(() => toast.error('Gagal memuat')).finally(() => setLoading(false));
-  }, []);
+
+  useEffect(() => { loadSettings(); }, []);
 
   const handleChange = (key, lang, value) => {
     setSettings(s => ({ ...s, [key]: { ...s[key], [lang]: value } }));
   };
 
+  // Hanya kirim setting yang benar-benar berubah agar tidak menimpa data lain dengan kosong
+  const changedKeys = Object.keys(settings).filter(key => {
+    const cur = settings[key];
+    const before = saved[key];
+    const now = key === 'theme'
+      ? (cur?.id || 'default')
+      : JSON.stringify({ id: cur?.id ?? '', en: cur?.en ?? '' });
+    return before === undefined || before !== now;
+  });
+
   const handleSave = async () => {
+    if (changedKeys.length === 0) { toast.success('Tidak ada perubahan'); return; }
     setSaving(true);
     try {
-      await api.put('/settings', settings);
+      const payload = {};
+      changedKeys.forEach(key => {
+        payload[key] = key === 'theme'
+          ? { id: settings[key]?.id || 'default' }
+          : { id: settings[key]?.id ?? '', en: settings[key]?.en ?? '' };
+      });
+      await api.put('/settings', payload);
       toast.success('Tersimpan');
-    } catch { toast.error('Gagal'); }
+      await loadSettings();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Gagal menyimpan');
+    }
     finally { setSaving(false); }
   };
 
@@ -112,7 +148,9 @@ export default function AdminSettings() {
           <Field label="Deskripsi" k="footer_description" textarea rows={2} /><Field label="Copyright" k="footer_copyright" />
           <div className="border-t pt-4 mt-4"><h3 className="font-medium text-slate-900 mb-3">Kontak</h3>
           <Single label="Email" k="contact_email" /><div className="mt-3"><Single label="Telepon" k="contact_phone" /></div>
-          <div className="mt-3"><Single label="Alamat" k="contact_address" /></div></div></div>}
+          <div className="mt-3"><Single label="Alamat" k="contact_address" /></div>
+          <div className="mt-3"><Single label="Instagram URL" k="social_instagram" /></div>
+          <div className="mt-3"><Single label="YouTube URL" k="social_youtube" /></div></div></div>}
       </Card>
     </div>
   );
