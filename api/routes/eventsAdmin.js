@@ -6,6 +6,7 @@ import { validators } from '../middleware/validators.js';
 import upload, { setUploadType, handleUploadError } from '../middleware/upload.js';
 import { uploadLimiter } from '../middleware/rateLimiter.js';
 import { generateSlug } from '../utils/helpers.js';
+import { uploadToCloudinary, deleteFromCloudinary, getPublicIdFromUrl } from '../utils/cloudinary.js';
 import fs from 'fs';
 import path from 'path';
 import config from '../config.js';
@@ -30,7 +31,20 @@ router.post('/',
       const existing = await db.prepare('SELECT id FROM events WHERE slug = ?').get(slug);
       if (existing) slug = `${slug}-${Date.now()}`;
       
-      const posterPath = req.file ? `/uploads/events/${req.file.filename}` : null;
+      let posterPath = null;
+      if (req.file) {
+        try {
+          const uploaded = await uploadToCloudinary(req.file.buffer, 'pkag-event/events');
+          posterPath = uploaded.secure_url;
+        } catch (uploadError) {
+          console.error('Cloudinary poster upload failed:', uploadError);
+          return res.status(500).json({
+            success: false,
+            message: 'Gagal mengunggah poster ke penyimpanan cloud'
+          });
+        }
+      }
+      
       const tickets = parseInt(total_tickets) || 100;
       
       const result = await db.prepare(`
@@ -51,7 +65,10 @@ router.post('/',
 );
 
 // PUT /api/events/:id - Admin: Update event
-router.put('/:id', authenticateToken, requireAdmin, validators.idParam, handleValidationErrors, sanitizeAll,
+router.put('/:id',
+  authenticateToken, requireAdmin, uploadLimiter,
+  setUploadType('events'), upload.single('poster'), handleUploadError,
+  validators.idParam, handleValidationErrors, sanitizeAll,
   async (req, res) => {
     try {
       const { id } = req.params;
@@ -68,11 +85,43 @@ router.put('/:id', authenticateToken, requireAdmin, validators.idParam, handleVa
           values.push(req.body[field]);
         }
       }
+      
+      // Ganti poster jika ada file baru
+      let oldPosterToDelete = null;
+      if (req.file) {
+        try {
+          const uploaded = await uploadToCloudinary(req.file.buffer, 'pkag-event/events');
+          setClause.push('poster_path = ?');
+          values.push(uploaded.secure_url);
+          if (existing.poster_path && existing.poster_path.includes('cloudinary.com')) {
+            oldPosterToDelete = existing.poster_path;
+          }
+        } catch (uploadError) {
+          console.error('Cloudinary poster upload failed:', uploadError);
+          return res.status(500).json({
+            success: false,
+            message: 'Gagal mengunggah poster ke penyimpanan cloud'
+          });
+        }
+      }
+      
       if (setClause.length === 0) return res.status(400).json({ success: false, message: 'No fields' });
       
       setClause.push('updated_at = CURRENT_TIMESTAMP');
       values.push(id);
       await db.prepare(`UPDATE events SET ${setClause.join(', ')} WHERE id = ?`).run(...values);
+      
+      // Hapus poster lama dari Cloudinary setelah update berhasil (best effort)
+      if (oldPosterToDelete) {
+        const publicId = getPublicIdFromUrl(oldPosterToDelete);
+        if (publicId) {
+          try {
+            await deleteFromCloudinary(publicId);
+          } catch (deleteError) {
+            console.warn('Gagal menghapus poster lama dari Cloudinary:', deleteError);
+          }
+        }
+      }
       
       res.json({ success: true, message: 'Event updated' });
     } catch (err) {

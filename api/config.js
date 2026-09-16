@@ -25,8 +25,8 @@ const config = {
   frontendUrl: process.env.FRONTEND_URL || 'http://localhost:5173',
   allowedOrigins: (process.env.ALLOWED_ORIGINS || 'http://localhost:5173').split(','),
   
-  // File upload
-  maxFileSize: Math.min(parseInt(process.env.MAX_FILE_SIZE) || 5 * 1024 * 1024, 10 * 1024 * 1024),
+  // File upload (gambar dikompres di sisi klien, ini batas pengaman server)
+  maxFileSize: Math.min(parseInt(process.env.MAX_FILE_SIZE) || 15 * 1024 * 1024, 25 * 1024 * 1024),
   allowedMimeTypes: ['image/jpeg', 'image/png', 'image/webp'],
   allowedExtensions: ['.jpg', '.jpeg', '.png', '.webp'],
   uploadPath: path.join(__dirname, 'uploads'),

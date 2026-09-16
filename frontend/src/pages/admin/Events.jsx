@@ -3,6 +3,13 @@ import { useOutletContext } from 'react-router-dom';
 import { PlusIcon, EditIcon, TrashIcon, UsersIcon, ToggleLeftIcon, ToggleRightIcon, UploadIcon, XIcon } from '../../components/icons';
 import { Card, Button, Modal, Input, Loading, toast } from '../../components/ui';
 import api from '../../utils/api';
+import { compressImage } from '../../utils/imageCompressor';
+
+// Batas aman setelah kompresi (harus di bawah limit server)
+const MAX_UPLOAD_MB = 4;
+const MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024;
+
+const defaultForm = { name_id: '', name_en: '', description_id: '', description_en: '', event_date: '', location: '', total_tickets: 100 };
 
 export default function AdminEvents() {
   const { isAdmin } = useOutletContext() || {};
@@ -10,9 +17,11 @@ export default function AdminEvents() {
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState(null);
-  const [form, setForm] = useState({ name_id: '', name_en: '', description_id: '', description_en: '', event_date: '', location: '', total_tickets: 100 });
+  const [form, setForm] = useState(defaultForm);
   const [posterFile, setPosterFile] = useState(null);
   const [posterPreview, setPosterPreview] = useState(null);
+  const [posterInfo, setPosterInfo] = useState('');
+  const [saving, setSaving] = useState(false);
   const fileInputRef = useRef(null);
 
   const fetchEvents = () => {
@@ -26,9 +35,20 @@ export default function AdminEvents() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    setSaving(true);
     try {
       if (editing) {
-        await api.put(`/events/${editing.id}`, form);
+        if (posterFile) {
+          // Kirim sebagai multipart agar poster bisa diganti
+          const formData = new FormData();
+          Object.keys(form).forEach(key => {
+            if (form[key] !== undefined && form[key] !== null) formData.append(key, form[key]);
+          });
+          formData.append('poster', posterFile);
+          await api.put(`/events/${editing.id}`, formData, { headers: { 'Content-Type': 'multipart/form-data' } });
+        } else {
+          await api.put(`/events/${editing.id}`, form);
+        }
         toast.success('Event diperbarui');
       } else {
         const formData = new FormData();
@@ -39,26 +59,64 @@ export default function AdminEvents() {
       }
       setShowModal(false);
       setEditing(null);
-      setForm({ name_id: '', name_en: '', description_id: '', description_en: '', event_date: '', location: '', total_tickets: 100 });
+      setForm(defaultForm);
       setPosterFile(null);
       setPosterPreview(null);
+      setPosterInfo('');
       fetchEvents();
     } catch (err) {
       toast.error(err.response?.data?.message || 'Gagal menyimpan');
+    } finally {
+      setSaving(false);
     }
   };
 
-  const handleFileChange = (e) => {
+  // Kompres gambar sebelum upload (sama seperti di Gallery)
+  const handleFileChange = async (e) => {
     const file = e.target.files[0];
-    if (file) {
-      setPosterFile(file);
-      setPosterPreview(URL.createObjectURL(file));
+    if (!file) return;
+
+    if (!file.type.startsWith('image/')) {
+      toast.error('File harus berupa gambar');
+      return;
+    }
+
+    setPosterPreview(URL.createObjectURL(file));
+    setPosterInfo(`Memproses ${(file.size / 1024 / 1024).toFixed(2)} MB...`);
+
+    try {
+      let imageToUpload = file;
+
+      // Selalu kompres bila lebih dari 1MB
+      if (file.size > 1024 * 1024) {
+        const compressedBlob = await compressImage(file, {
+          maxWidth: 1920,
+          maxHeight: 1920,
+          quality: 0.85,
+          maxSizeMB: MAX_UPLOAD_MB
+        });
+        imageToUpload = new File([compressedBlob], file.name.replace(/\.[^.]+$/, '.jpg'), { type: compressedBlob.type });
+      }
+
+      if (imageToUpload.size > MAX_UPLOAD_BYTES) {
+        toast.error(`Gambar masih ${(imageToUpload.size / 1024 / 1024).toFixed(2)}MB setelah dikompres. Maksimal ${MAX_UPLOAD_MB}MB.`);
+        clearPoster();
+        return;
+      }
+
+      setPosterFile(imageToUpload);
+      setPosterInfo(`${(file.size / 1024 / 1024).toFixed(2)} MB → ${(imageToUpload.size / 1024 / 1024).toFixed(2)} MB (siap diunggah)`);
+    } catch (err) {
+      console.error('Compress error:', err);
+      toast.error('Gagal memproses gambar');
+      clearPoster();
     }
   };
 
   const clearPoster = () => {
     setPosterFile(null);
     setPosterPreview(null);
+    setPosterInfo('');
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
@@ -69,6 +127,7 @@ export default function AdminEvents() {
       description_id: event.description_id || '', description_en: event.description_en || '',
       event_date: event.event_date?.slice(0, 16), location: event.location || '', total_tickets: event.total_tickets
     });
+    clearPoster();
     setShowModal(true);
   };
 
@@ -168,32 +227,46 @@ export default function AdminEvents() {
           </div>
           <Input label="Total Tiket" type="number" value={form.total_tickets} onChange={e => setForm({ ...form, total_tickets: e.target.value })} />
           
-          {/* Poster Upload - Only for new events */}
-          {!editing && (
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">Poster Event</label>
-              <div className="flex items-center gap-4">
-                {posterPreview ? (
-                  <div className="relative">
-                    <img src={posterPreview} alt="Preview" className="w-32 h-20 object-cover rounded-lg border" />
-                    <button type="button" onClick={clearPoster} className="absolute -top-2 -right-2 p-1 bg-red-500 text-white rounded-full">
-                      <XIcon className="w-3 h-3" />
-                    </button>
-                  </div>
-                ) : (
-                  <label className="flex items-center gap-2 px-4 py-2 border-2 border-dashed border-gray-300 rounded-lg cursor-pointer hover:border-blue-500 transition-colors">
-                    <UploadIcon className="w-5 h-5 text-gray-400" />
-                    <span className="text-sm text-gray-500">Pilih gambar</span>
-                    <input type="file" ref={fileInputRef} accept="image/*" onChange={handleFileChange} className="hidden" />
-                  </label>
-                )}
+          {/* Poster Upload - Tersedia untuk tambah & edit */}
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-2">
+              Poster Event {editing && <span className="text-gray-400 font-normal">(biarkan kosong jika tidak ingin mengganti)</span>}
+            </label>
+
+            {/* Poster lama saat edit */}
+            {editing && editing.poster_path && !posterPreview && (
+              <div className="mb-3 flex items-center gap-3">
+                <img src={editing.poster_path} alt="Poster saat ini" className="w-32 h-20 object-cover rounded-lg border" />
+                <span className="text-xs text-gray-500">Poster saat ini</span>
               </div>
+            )}
+
+            <div className="flex items-center gap-4">
+              {posterPreview ? (
+                <div className="relative">
+                  <img src={posterPreview} alt="Preview" className="w-32 h-20 object-cover rounded-lg border" />
+                  <button type="button" onClick={clearPoster} className="absolute -top-2 -right-2 p-1 bg-red-500 text-white rounded-full">
+                    <XIcon className="w-3 h-3" />
+                  </button>
+                </div>
+              ) : (
+                <label className="flex items-center gap-2 px-4 py-2 border-2 border-dashed border-gray-300 rounded-lg cursor-pointer hover:border-blue-500 transition-colors">
+                  <UploadIcon className="w-5 h-5 text-gray-400" />
+                  <span className="text-sm text-gray-500">Pilih gambar</span>
+                  <input type="file" ref={fileInputRef} accept="image/*" onChange={handleFileChange} className="hidden" />
+                </label>
+              )}
             </div>
-          )}
+
+            {posterInfo && (
+              <p className="mt-2 text-xs text-gray-500">{posterInfo}</p>
+            )}
+            <p className="mt-1 text-xs text-gray-400">Gambar besar otomatis dikompres (maks. {MAX_UPLOAD_MB}MB setelah kompresi).</p>
+          </div>
           
           <div className="flex justify-end gap-3 pt-4">
             <Button type="button" variant="secondary" onClick={() => setShowModal(false)}>Batal</Button>
-            <Button type="submit">{editing ? 'Simpan' : 'Buat'}</Button>
+            <Button type="submit" loading={saving}>{saving ? 'Menyimpan...' : (editing ? 'Simpan' : 'Buat')}</Button>
           </div>
         </form>
       </Modal>

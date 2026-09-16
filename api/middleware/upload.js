@@ -62,7 +62,7 @@ export function handleUploadError(err, req, res, next) {
     if (err.code === 'LIMIT_FILE_SIZE') {
       return res.status(400).json({
         success: false,
-        message: `File too large. Maximum size is ${config.maxFileSize / 1024 / 1024}MB`
+        message: `Ukuran gambar terlalu besar. Maksimal ${Math.round(config.maxFileSize / 1024 / 1024)}MB. Coba pilih gambar lain atau perkecil ukurannya.`
       });
     }
     if (err.code === 'LIMIT_UNEXPECTED_FILE') {
