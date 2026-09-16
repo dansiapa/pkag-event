@@ -198,7 +198,7 @@ export default function Landing() {
       </section>
 
       {/* Gallery */}
-      <section id="galeri" className="py-16 bg-[#f5f5f5]">
+      <section id="galeri" className="pt-16 pb-28 bg-[#f5f5f5]">
         <div className="max-w-6xl mx-auto px-4">
           <div className="text-center mb-10">
             <h2 className="text-3xl md:text-4xl font-bold text-[#002B5C]">{t('gallery.title')}</h2>

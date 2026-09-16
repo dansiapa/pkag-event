@@ -17,7 +17,7 @@ export function Footer({ settings = {} }) {
     <footer>
       {/* About Us */}
       <div className="bg-[#f5f5f5]">
-        <div className="max-w-6xl mx-auto px-4 py-12">
+        <div className="max-w-6xl mx-auto px-4 pb-12 -mt-16 relative z-10">
           <div className="bg-white rounded-2xl p-6 md:p-10 shadow-[0_1px_3px_rgba(0,43,92,0.08),0_4px_12px_rgba(0,43,92,0.05)] max-w-4xl mx-auto text-center">
             <h2 className="text-3xl md:text-4xl font-bold text-[#002B5C] mb-6">
               {g('about_title', language === 'en' ? 'About PKAG Event' : 'Tentang PKAG Event')}
