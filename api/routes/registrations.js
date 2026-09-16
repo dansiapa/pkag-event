@@ -4,7 +4,8 @@ import { authenticateToken, requireOfficer, requireAdmin } from '../middleware/a
 import { handleValidationErrors, sanitizeAll } from '../middleware/validator.js';
 import { validators } from '../middleware/validators.js';
 import { registrationLimiter } from '../middleware/rateLimiter.js';
-import { generateTicketCode, generateQRDataURL } from '../utils/qr.js';
+import { generateTicketCode, generateQRDataURL, generateQRBuffer } from '../utils/qr.js';
+import { sendTicketEmail, buildTicketUrl, isMailerConfigured } from '../utils/mailer.js';
 
 const router = express.Router();
 
@@ -98,6 +99,17 @@ router.post('/',
       // Generate QR code
       const qrCode = await generateQRDataURL(ticketCode);
       
+      // Kirim email e-tiket (kegagalan email tidak membatalkan pendaftaran)
+      const emailResult = await sendTicketEmail({
+        to: email.toLowerCase(),
+        fullName: full_name,
+        eventName: event.name_id || event.name_en,
+        eventDate: event.event_date,
+        location: event.location,
+        ticketCode,
+        ticketCount: ticketQty
+      });
+      
       res.status(201).json({
         success: true,
         message: 'Pendaftaran berhasil',
@@ -106,6 +118,10 @@ router.post('/',
           ticket_code: ticketCode,
           ticket_count: ticketQty,
           qr_code: qrCode,
+          ticket_url: buildTicketUrl(ticketCode),
+          email_sent: emailResult.sent,
+          email_error: emailResult.sent ? null : emailResult.error,
+          email_configured: isMailerConfigured(),
           event: { name_id: event.name_id, name_en: event.name_en, event_date: event.event_date }
         }
       });
@@ -141,6 +157,28 @@ router.get('/ticket/:code', validators.ticketCode, handleValidationErrors, async
     });
   } catch (err) {
     console.error('Ticket fetch error:', err);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+
+// GET /api/registrations/ticket/:code/qr.png - Public: Download QR code as PNG
+router.get('/ticket/:code/qr.png', validators.ticketCode, handleValidationErrors, async (req, res) => {
+  try {
+    const { code } = req.params;
+    
+    const registration = await db.prepare('SELECT id FROM registrations WHERE ticket_code = ?').get(code);
+    if (!registration) {
+      return res.status(404).json({ success: false, message: 'Ticket not found' });
+    }
+    
+    const buffer = await generateQRBuffer(code);
+    
+    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('Content-Disposition', `attachment; filename="tiket-${code}.png"`);
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.send(buffer);
+  } catch (err) {
+    console.error('QR download error:', err);
     res.status(500).json({ success: false, message: 'Server error' });
   }
 });

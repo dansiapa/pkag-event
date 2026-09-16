@@ -1,9 +1,9 @@
 import { useState, useEffect } from 'react';
 import { useParams } from 'react-router-dom';
-import { CheckCircleIcon, ClockIcon } from '../../components/icons';
+import { CheckCircleIcon, ClockIcon, CopyIcon, DownloadIcon } from '../../components/icons';
 import { useLanguageStore } from '../../hooks/useLanguage';
 import { Navbar } from '../../components/Navbar';
-import { Loading } from '../../components/ui';
+import { Button, Loading, toast } from '../../components/ui';
 import api from '../../utils/api';
 
 export default function Ticket() {
@@ -22,6 +22,30 @@ export default function Ticket() {
   const formatDate = (date) => new Intl.DateTimeFormat(language === 'id' ? 'id-ID' : 'en-US', {
     weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit'
   }).format(new Date(date));
+
+  const copyTicketLink = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      toast.success('Link tiket disalin');
+    } catch {
+      toast.error('Gagal menyalin link');
+    }
+  };
+
+  const downloadQR = async () => {
+    try {
+      const res = await api.get(`/registrations/ticket/${code}/qr.png`, { responseType: 'blob' });
+      const url = URL.createObjectURL(res.data);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `tiket-${code}.png`;
+      link.click();
+      URL.revokeObjectURL(url);
+      toast.success('QR code diunduh');
+    } catch {
+      toast.error('Gagal mengunduh QR code');
+    }
+  };
 
   if (loading) return <div className="min-h-screen flex items-center justify-center"><Loading size="lg" /></div>;
   if (!ticket) return <div className="min-h-screen flex items-center justify-center"><p>Ticket not found</p></div>;
@@ -48,6 +72,14 @@ export default function Ticket() {
               </div>
             )}
             <p className="mt-4 text-gray-500 text-sm">{t('ticket.showQR')}</p>
+            <div className="grid grid-cols-2 gap-2 w-full mt-4">
+              <Button type="button" variant="secondary" size="sm" onClick={copyTicketLink}>
+                <CopyIcon className="w-4 h-4 mr-1" />Salin Link
+              </Button>
+              <Button type="button" variant="secondary" size="sm" onClick={downloadQR}>
+                <DownloadIcon className="w-4 h-4 mr-1" />Download QR
+              </Button>
+            </div>
           </div>
 
           {/* Details */}

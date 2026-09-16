@@ -1,9 +1,9 @@
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { ArrowLeftIcon, CheckIcon, CalendarIcon, MapPinIcon, MinusIcon, PlusIcon } from '../../components/icons';
+import { ArrowLeftIcon, CheckIcon, CalendarIcon, MapPinIcon, MinusIcon, PlusIcon, CopyIcon, DownloadIcon, MailIcon, AlertCircleIcon } from '../../components/icons';
 import { useLanguageStore } from '../../hooks/useLanguage';
 import { Navbar } from '../../components/Navbar';
-import { Button, Input, Loading } from '../../components/ui';
+import { Button, Input, Loading, toast } from '../../components/ui';
 import api from '../../utils/api';
 
 export default function Register() {
@@ -68,6 +68,37 @@ export default function Register() {
   const name = language === 'id' ? event?.name_id : event?.name_en;
   const formatDate = (date) => new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(date));
 
+  // Link tiket permanen - bisa dibuka ulang kapan saja
+  const ticketLink = success
+    ? (success.ticket_url && success.ticket_url.startsWith('http')
+        ? success.ticket_url
+        : `${window.location.origin}/ticket/${success.ticket_code}`)
+    : '';
+
+  const copyTicketLink = async () => {
+    try {
+      await navigator.clipboard.writeText(ticketLink);
+      toast.success('Link tiket disalin');
+    } catch {
+      toast.error('Gagal menyalin link');
+    }
+  };
+
+  const downloadQR = async () => {
+    try {
+      const res = await api.get(`/registrations/ticket/${success.ticket_code}/qr.png`, { responseType: 'blob' });
+      const url = URL.createObjectURL(res.data);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `tiket-${success.ticket_code}.png`;
+      link.click();
+      URL.revokeObjectURL(url);
+      toast.success('QR code diunduh');
+    } catch {
+      toast.error('Gagal mengunduh QR code');
+    }
+  };
+
   if (success) {
     return (
       <div className="min-h-screen bg-slate-50">
@@ -93,6 +124,41 @@ export default function Register() {
                 <img src={success.qr_code} alt="QR Code" className="mx-auto w-44 h-44 rounded-lg" />
               </div>
             )}
+
+            {/* Status pengiriman email */}
+            {success.email_sent ? (
+              <div className="mb-6 p-3 bg-emerald-50 border border-emerald-200 rounded-lg flex items-start gap-2 text-left">
+                <MailIcon className="w-4 h-4 text-emerald-600 mt-0.5 shrink-0" />
+                <p className="text-sm text-emerald-700">
+                  E-tiket berisi QR code sudah dikirim ke <span className="font-semibold">{form.email}</span>. Cek juga folder spam.
+                </p>
+              </div>
+            ) : (
+              <div className="mb-6 p-3 bg-amber-50 border border-amber-200 rounded-lg flex items-start gap-2 text-left">
+                <AlertCircleIcon className="w-4 h-4 text-amber-600 mt-0.5 shrink-0" />
+                <p className="text-sm text-amber-700">
+                  {success.email_error
+                    ? `Email belum terkirim (${success.email_error}).`
+                    : 'Email belum terkirim.'}{' '}
+                  Simpan link tiket di bawah agar QR code bisa dibuka kembali.
+                </p>
+              </div>
+            )}
+
+            {/* Link tiket permanen */}
+            <div className="mb-6 p-3 bg-slate-50 rounded-lg text-left">
+              <p className="text-xs text-slate-500 mb-1">Link Tiket (simpan link ini)</p>
+              <p className="text-xs font-mono text-slate-700 break-all mb-3">{ticketLink}</p>
+              <div className="grid grid-cols-2 gap-2">
+                <Button type="button" variant="secondary" size="sm" onClick={copyTicketLink}>
+                  <CopyIcon className="w-4 h-4 mr-1" />Salin Link
+                </Button>
+                <Button type="button" variant="secondary" size="sm" onClick={downloadQR}>
+                  <DownloadIcon className="w-4 h-4 mr-1" />Download QR
+                </Button>
+              </div>
+            </div>
+
             <Button onClick={() => navigate(`/ticket/${success.ticket_code}`)} className="w-full">
               Lihat Tiket
             </Button>
