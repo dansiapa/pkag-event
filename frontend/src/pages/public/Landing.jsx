@@ -128,8 +128,8 @@ export default function Landing() {
         </div>
         
         {/* Wave divider */}
-        <div className="absolute bottom-0 left-0 right-0">
-          <svg viewBox="0 0 1440 60" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <div className="absolute -bottom-px left-0 right-0 leading-none">
+          <svg className="block w-full" viewBox="0 0 1440 60" fill="none" xmlns="http://www.w3.org/2000/svg">
             <path d="M0 60V30C240 50 480 60 720 50C960 40 1200 10 1440 30V60H0Z" fill="#f5f5f5"/>
           </svg>
         </div>
@@ -140,7 +140,7 @@ export default function Landing() {
         <div className="max-w-6xl mx-auto px-4">
           {/* Countdown for upcoming event */}
           {upcomingEvent && (
-            <div className="mb-8">
+            <div className="bg-white rounded-2xl p-6 md:p-8 shadow-[0_1px_3px_rgba(0,43,92,0.08),0_4px_12px_rgba(0,43,92,0.05)] mb-8">
               <div className="text-center mb-6">
                 <div className="flex items-center justify-center gap-2 text-[#E31937] font-semibold text-sm uppercase tracking-wider mb-2">
                   <ClockIcon className="w-4 h-4" />
@@ -157,7 +157,7 @@ export default function Landing() {
                 </p>
               </div>
               
-              <div className="grid grid-cols-4 gap-3 md:gap-5 max-w-lg mx-auto">
+              <div className="grid grid-cols-4 gap-3 md:gap-6 max-w-lg mx-auto">
                 {[
                   { value: countdown.days, label: t('countdown.days') },
                   { value: countdown.hours, label: t('countdown.hours') },
@@ -165,7 +165,7 @@ export default function Landing() {
                   { value: countdown.seconds, label: t('countdown.seconds') },
                 ].map((item, i) => (
                   <div key={i} className="text-center">
-                    <div className="bg-[#002B5C] text-white rounded-xl p-3 md:p-4 mb-2 shadow-sm">
+                    <div className="bg-[#002B5C] text-white rounded-xl p-3 md:p-4 mb-2">
                       <span className="text-2xl md:text-4xl font-bold">
                         {String(item.value).padStart(2, '0')}
                       </span>
@@ -183,8 +183,7 @@ export default function Landing() {
       <section id="event" className="py-16 bg-white">
         <div className="max-w-6xl mx-auto px-4">
           <div className="text-center mb-10">
-            <span className="text-[#E31937] font-semibold text-sm uppercase tracking-wider">{t('events.latest')}</span>
-            <h2 className="text-3xl md:text-4xl font-bold text-[#002B5C] mt-2">{t('events.upcoming')}</h2>
+            <h2 className="text-3xl md:text-4xl font-bold text-[#002B5C]">{t('events.upcoming')}</h2>
           </div>
           {upcomingEvents.length > 0 ? (
             <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6 stagger">
@@ -202,8 +201,7 @@ export default function Landing() {
       <section id="galeri" className="py-16 bg-[#f5f5f5]">
         <div className="max-w-6xl mx-auto px-4">
           <div className="text-center mb-10">
-            <span className="text-[#E31937] font-semibold text-sm uppercase tracking-wider">{t('gallery.documentation')}</span>
-            <h2 className="text-3xl md:text-4xl font-bold text-[#002B5C] mt-2">{t('gallery.title')}</h2>
+            <h2 className="text-3xl md:text-4xl font-bold text-[#002B5C]">{t('gallery.title')}</h2>
           </div>
           {galleryImages.length > 0 ? (
             <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
