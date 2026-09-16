@@ -6,6 +6,7 @@ import { Navbar } from '../../components/Navbar';
 import { Footer } from '../../components/Footer';
 import { Button, Loading } from '../../components/ui';
 import api from '../../utils/api';
+import { getImageUrl } from '../../utils/imageUrl';
 
 export default function EventDetail() {
   const { slug } = useParams();
@@ -35,6 +36,7 @@ export default function EventDetail() {
   const description = language === 'id' ? event.description_id : event.description_en;
   const isSoldOut = event.available_tickets <= 0;
   const isClosed = !event.registration_open;
+  const posterUrl = getImageUrl(event.poster_path);
 
   return (
     <div className="min-h-screen bg-slate-50">
@@ -42,8 +44,8 @@ export default function EventDetail() {
       <div className="pt-16">
         {/* Header */}
         <div className="relative h-72 md:h-80">
-          {event.poster_path ? (
-            <img src={event.poster_path} alt={name} className="w-full h-full object-cover" />
+          {posterUrl ? (
+            <img src={posterUrl} alt={name} className="w-full h-full object-cover" />
           ) : (
             <div className="w-full h-full bg-gradient-to-br from-blue-600 to-violet-600" />
           )}

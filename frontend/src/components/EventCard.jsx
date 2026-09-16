@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { CalendarIcon, MapPinIcon, UsersIcon } from './icons';
 import { useLanguageStore } from '../hooks/useLanguage';
+import { getImageUrl } from '../utils/imageUrl';
 
 export function EventCard({ event }) {
   const { language } = useLanguageStore();
@@ -18,7 +19,7 @@ export function EventCard({ event }) {
   const spotsLeft = event.available_tickets;
   const isFull = spotsLeft <= 0;
   const isAlmostFull = spotsLeft > 0 && spotsLeft <= 10;
-  const posterUrl = event.poster_path ? `/uploads/${event.poster_path}` : null;
+  const posterUrl = getImageUrl(event.poster_path);
 
   return (
     <Link to={`/events/${event.slug}`} className="block group">
