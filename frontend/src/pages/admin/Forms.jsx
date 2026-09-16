@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useOutletContext } from 'react-router-dom';
-import { PlusIcon, EditIcon, TrashIcon, EyeIcon, FileTextIcon, CopyIcon, BarChartIcon, DownloadIcon } from '../../components/icons';
+import { PlusIcon, EditIcon, TrashIcon, EyeIcon, FileTextIcon, CopyIcon, BarChartIcon, DownloadIcon, SearchIcon } from '../../components/icons';
 import { Card, Button, Modal, Input, Loading, toast } from '../../components/ui';
 import api from '../../utils/api';
 
@@ -192,19 +192,34 @@ function FormModal({ show, onClose, form, setForm, onSubmit, saving, editing, fi
 }
 
 function ResponsesModal({ show, onClose, title, responses }) {
+  const [search, setSearch] = useState('');
   if (!show) return null;
   
+  const allResponses = responses.responses || [];
+  const fields = responses.fields || [];
+  const filtered = allResponses.filter(r => {
+    const q = search.toLowerCase();
+    if (!q) return true;
+    const values = [
+      r.respondent_name,
+      r.respondent_email,
+      new Date(r.submitted_at).toLocaleString(),
+      ...fields.map(f => r.answers?.[f.id])
+    ];
+    return values.some(v => String(v || '').toLowerCase().includes(q));
+  });
+  
   const exportCSV = () => {
-    if (responses.responses.length === 0) return;
+    if (filtered.length === 0) return;
     
     // Headers
-    const headers = ['No', ...responses.fields.map(f => f.label_id), 'Email', 'Nama', 'Submitted'];
+    const headers = ['No', ...fields.map(f => f.label_id), 'Email', 'Nama', 'Submitted'];
     
     // Rows
-    const rows = responses.responses.map((r, i) => {
+    const rows = filtered.map((r, i) => {
       const row = [
         i + 1,
-        ...responses.fields.map(f => {
+        ...fields.map(f => {
           const val = r.answers?.[f.id] || '';
           // Escape quotes and wrap in quotes if contains comma
           if (typeof val === 'string' && (val.includes(',') || val.includes('"') || val.includes('\n'))) {
@@ -232,19 +247,61 @@ function ResponsesModal({ show, onClose, title, responses }) {
 
   return (
     <Modal isOpen={show} onClose={onClose} title={`Responses: ${title}`} size="xl">
-      {responses.responses.length === 0 ? <p className="text-center text-gray-500 py-8">Belum ada response</p> : (
+      {allResponses.length === 0 ? <p className="text-center text-gray-500 py-8">Belum ada response</p> : (
         <>
-          <div className="flex justify-end mb-4">
+          <div className="grid grid-cols-3 gap-4 mb-5">
+            <Card className="p-4">
+              <p className="text-2xl font-bold">{allResponses.length}</p>
+              <p className="text-sm text-gray-500">Total Response</p>
+            </Card>
+            <Card className="p-4">
+              <p className="text-2xl font-bold">{fields.length}</p>
+              <p className="text-sm text-gray-500">Field</p>
+            </Card>
+            <Card className="p-4">
+              <p className="text-2xl font-bold">{filtered.length}</p>
+              <p className="text-sm text-gray-500">Hasil Filter</p>
+            </Card>
+          </div>
+
+          <div className="flex flex-col md:flex-row gap-3 md:items-center md:justify-between mb-4">
+            <div className="relative flex-1">
+              <SearchIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
+              <input
+                type="text"
+                placeholder="Cari nama, email, jawaban, atau tanggal..."
+                value={search}
+                onChange={e => setSearch(e.target.value)}
+                className="w-full pl-10 pr-4 py-2 border rounded-lg"
+              />
+            </div>
             <Button size="sm" onClick={exportCSV}><DownloadIcon className="w-4 h-4 mr-2" />Export CSV</Button>
           </div>
+
+          {filtered.length === 0 ? <Card className="p-8 text-center text-gray-500">Tidak ada response yang cocok</Card> : (
           <div className="overflow-x-auto max-h-[60vh]">
             <table className="w-full text-sm">
-              <thead className="bg-gray-50 sticky top-0"><tr><th className="p-2 text-left">#</th>{responses.fields.map(f => <th key={f.id} className="p-2 text-left">{f.label_id}</th>)}<th className="p-2">Submitted</th></tr></thead>
-              <tbody>{responses.responses.map((r, i) => (
-                <tr key={r.id} className="border-t"><td className="p-2">{i+1}</td>{responses.fields.map(f => <td key={f.id} className="p-2 max-w-xs truncate">{r.answers?.[f.id]||'-'}</td>)}<td className="p-2 text-gray-500 whitespace-nowrap">{new Date(r.submitted_at).toLocaleString()}</td></tr>
+              <thead className="bg-gray-50 border-b sticky top-0">
+                <tr>
+                  <th className="px-4 py-3 text-left font-medium">#</th>
+                  <th className="px-4 py-3 text-left font-medium">Nama</th>
+                  <th className="px-4 py-3 text-left font-medium">Email</th>
+                  {fields.map(f => <th key={f.id} className="px-4 py-3 text-left font-medium">{f.label_id}</th>)}
+                  <th className="px-4 py-3 text-left font-medium">Submitted</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y">{filtered.map((r, i) => (
+                <tr key={r.id} className="hover:bg-gray-50 align-top">
+                  <td className="px-4 py-3 text-gray-500">{i+1}</td>
+                  <td className="px-4 py-3 font-medium whitespace-nowrap">{r.respondent_name || '-'}</td>
+                  <td className="px-4 py-3 whitespace-nowrap">{r.respondent_email || '-'}</td>
+                  {fields.map(f => <td key={f.id} className="px-4 py-3 max-w-xs truncate">{r.answers?.[f.id] || '-'}</td>)}
+                  <td className="px-4 py-3 text-gray-500 whitespace-nowrap">{new Date(r.submitted_at).toLocaleString()}</td>
+                </tr>
               ))}</tbody>
             </table>
           </div>
+          )}
         </>
       )}
     </Modal>
