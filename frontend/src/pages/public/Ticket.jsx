@@ -10,11 +10,15 @@ export default function Ticket() {
   const { code } = useParams();
   const { language, t } = useLanguageStore();
   const [ticket, setTicket] = useState(null);
+  const [settings, setSettings] = useState({});
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    api.get(`/registrations/ticket/${code}`)
-      .then(res => setTicket(res.data.data))
+    Promise.all([api.get(`/registrations/ticket/${code}`), api.get('/settings')])
+      .then(([t, s]) => {
+        setTicket(t.data.data);
+        setSettings(s.data.data || {});
+      })
       .catch(console.error)
       .finally(() => setLoading(false));
   }, [code]);
@@ -55,7 +59,7 @@ export default function Ticket() {
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-blue-600 to-indigo-600">
-      <Navbar />
+      <Navbar settings={settings} />
       <div className="pt-24 pb-12 px-4 flex items-center justify-center min-h-screen">
         <div className="bg-white rounded-3xl shadow-2xl overflow-hidden max-w-md w-full animate-in">
           {/* Header */}

@@ -4,6 +4,7 @@ import api from '../../utils/api';
 
 const defaultSettings = {
   site_name: { id: '', en: '' },
+  browser_title: { id: '', en: '' },
   site_tagline: { id: '', en: '' },
   hero_badge: { id: '', en: '' },
   hero_title: { id: '', en: '' },
@@ -36,6 +37,37 @@ const normalize = (value) => {
   if (typeof value === 'string') return { id: value, en: value };
   return { id: value.id || '', en: value.en || '' };
 };
+
+// Komponen stabil (didefinisikan di luar render) supaya input tidak kehilangan fokus
+function Field({ label, k, textarea, rows = 3, settings, handleChange }) {
+  const valueId = settings[k]?.id || '';
+  const valueEn = settings[k]?.en || '';
+  return (
+    <div className="grid md:grid-cols-2 gap-4">
+      {textarea ? (
+        <>
+          <Textarea label={label + ' (ID)'} value={valueId} onChange={e => handleChange(k, 'id', e.target.value)} rows={rows} />
+          <Textarea label={label + ' (EN)'} value={valueEn} onChange={e => handleChange(k, 'en', e.target.value)} rows={rows} />
+        </>
+      ) : (
+        <>
+          <Input label={label + ' (ID)'} value={valueId} onChange={e => handleChange(k, 'id', e.target.value)} />
+          <Input label={label + ' (EN)'} value={valueEn} onChange={e => handleChange(k, 'en', e.target.value)} />
+        </>
+      )}
+    </div>
+  );
+}
+
+function Single({ label, k, settings, handleChange }) {
+  return (
+    <Input
+      label={label}
+      value={settings[k]?.id || ''}
+      onChange={e => { handleChange(k, 'id', e.target.value); handleChange(k, 'en', e.target.value); }}
+    />
+  );
+}
 
 export default function AdminSettings() {
   const [settings, setSettings] = useState(defaultSettings);
@@ -104,22 +136,6 @@ export default function AdminSettings() {
     { id: 'footer', label: 'Footer' },
   ];
 
-  const Field = ({ label, k, textarea, rows = 3 }) => (
-    <div className="grid md:grid-cols-2 gap-4">
-      {textarea ? (
-        <><Textarea label={label + ' (ID)'} value={settings[k]?.id || ''} onChange={e => handleChange(k, 'id', e.target.value)} rows={rows} />
-        <Textarea label={label + ' (EN)'} value={settings[k]?.en || ''} onChange={e => handleChange(k, 'en', e.target.value)} rows={rows} /></>
-      ) : (
-        <><Input label={label + ' (ID)'} value={settings[k]?.id || ''} onChange={e => handleChange(k, 'id', e.target.value)} />
-        <Input label={label + ' (EN)'} value={settings[k]?.en || ''} onChange={e => handleChange(k, 'en', e.target.value)} /></>
-      )}
-    </div>
-  );
-
-  const Single = ({ label, k }) => (
-    <Input label={label} value={settings[k]?.id || ''} onChange={e => { handleChange(k, 'id', e.target.value); handleChange(k, 'en', e.target.value); }} />
-  );
-
   return (
     <div className="animate-in">
       <div className="flex items-center justify-between mb-6">
@@ -133,24 +149,26 @@ export default function AdminSettings() {
       </div>
       <Card className="p-6">
         {activeTab === 'site' && <div className="space-y-4"><h2 className="text-lg font-semibold text-slate-900 mb-4">Informasi Situs</h2>
-          <Field label="Nama Situs" k="site_name" /><Field label="Tagline" k="site_tagline" /></div>}
+          <Field settings={settings} handleChange={handleChange} label="Nama Situs" k="site_name" />
+          <Field settings={settings} handleChange={handleChange} label="Judul Tab Browser" k="browser_title" />
+          <Field settings={settings} handleChange={handleChange} label="Tagline" k="site_tagline" /></div>}
         {activeTab === 'hero' && <div className="space-y-4"><h2 className="text-lg font-semibold text-slate-900 mb-4">Hero Section</h2>
-          <Field label="Badge" k="hero_badge" /><Field label="Judul" k="hero_title" /><Field label="Subjudul" k="hero_subtitle" textarea rows={2} />
-          <Field label="Tombol Utama" k="hero_cta_primary" /><Field label="Tombol Sekunder" k="hero_cta_secondary" /></div>}
+          <Field settings={settings} handleChange={handleChange} label="Badge" k="hero_badge" /><Field settings={settings} handleChange={handleChange} label="Judul" k="hero_title" /><Field settings={settings} handleChange={handleChange} label="Subjudul" k="hero_subtitle" textarea rows={2} />
+          <Field settings={settings} handleChange={handleChange} label="Tombol Utama" k="hero_cta_primary" /><Field settings={settings} handleChange={handleChange} label="Tombol Sekunder" k="hero_cta_secondary" /></div>}
         {activeTab === 'stats' && <div className="space-y-4"><h2 className="text-lg font-semibold text-slate-900 mb-4">Statistik</h2>
-          <Field label="Label Event" k="stats_events_label" /><Field label="Label Peserta" k="stats_participants_label" />
-          <Single label="Jumlah Peserta" k="stats_participants_count" /><Field label="Label Lokasi" k="stats_locations_label" />
-          <Single label="Jumlah Lokasi" k="stats_locations_count" /></div>}
+          <Field settings={settings} handleChange={handleChange} label="Label Event" k="stats_events_label" /><Field settings={settings} handleChange={handleChange} label="Label Peserta" k="stats_participants_label" />
+          <Single settings={settings} handleChange={handleChange} label="Jumlah Peserta" k="stats_participants_count" /><Field settings={settings} handleChange={handleChange} label="Label Lokasi" k="stats_locations_label" />
+          <Single settings={settings} handleChange={handleChange} label="Jumlah Lokasi" k="stats_locations_count" /></div>}
         {activeTab === 'about' && <div className="space-y-4"><h2 className="text-lg font-semibold text-slate-900 mb-4">Tentang & CTA</h2>
-          <Field label="Judul" k="about_title" /><Field label="Deskripsi" k="about_description" textarea rows={4} />
-          <Field label="CTA Judul" k="cta_title" /><Field label="CTA Subjudul" k="cta_subtitle" textarea rows={2} /><Field label="CTA Tombol" k="cta_button" /></div>}
+          <Field settings={settings} handleChange={handleChange} label="Judul" k="about_title" /><Field settings={settings} handleChange={handleChange} label="Deskripsi" k="about_description" textarea rows={4} />
+          <Field settings={settings} handleChange={handleChange} label="CTA Judul" k="cta_title" /><Field settings={settings} handleChange={handleChange} label="CTA Subjudul" k="cta_subtitle" textarea rows={2} /><Field settings={settings} handleChange={handleChange} label="CTA Tombol" k="cta_button" /></div>}
         {activeTab === 'footer' && <div className="space-y-4"><h2 className="text-lg font-semibold text-slate-900 mb-4">Footer & Kontak</h2>
-          <Field label="Deskripsi" k="footer_description" textarea rows={2} /><Field label="Copyright" k="footer_copyright" />
+          <Field settings={settings} handleChange={handleChange} label="Deskripsi" k="footer_description" textarea rows={2} /><Field settings={settings} handleChange={handleChange} label="Copyright" k="footer_copyright" />
           <div className="border-t pt-4 mt-4"><h3 className="font-medium text-slate-900 mb-3">Kontak</h3>
-          <Single label="Email" k="contact_email" /><div className="mt-3"><Single label="Telepon" k="contact_phone" /></div>
-          <div className="mt-3"><Single label="Alamat" k="contact_address" /></div>
-          <div className="mt-3"><Single label="Instagram URL" k="social_instagram" /></div>
-          <div className="mt-3"><Single label="YouTube URL" k="social_youtube" /></div></div></div>}
+          <Single settings={settings} handleChange={handleChange} label="Email" k="contact_email" /><div className="mt-3"><Single settings={settings} handleChange={handleChange} label="Telepon" k="contact_phone" /></div>
+          <div className="mt-3"><Single settings={settings} handleChange={handleChange} label="Alamat" k="contact_address" /></div>
+          <div className="mt-3"><Single settings={settings} handleChange={handleChange} label="Instagram URL" k="social_instagram" /></div>
+          <div className="mt-3"><Single settings={settings} handleChange={handleChange} label="YouTube URL" k="social_youtube" /></div></div></div>}
       </Card>
     </div>
   );

@@ -40,7 +40,7 @@ export default function EventDetail() {
 
   return (
     <div className="min-h-screen bg-slate-50">
-      <Navbar />
+      <Navbar settings={settings} />
       <div className="pt-16">
         {/* Header */}
         <div className="relative h-72 md:h-80">

@@ -24,7 +24,7 @@ export default function Gallery() {
 
   return (
     <div className="min-h-screen bg-[#f5f5f5]">
-      <Navbar />
+      <Navbar settings={settings} />
       
       {/* Header */}
       <section className="bg-[#002B5C] py-12">

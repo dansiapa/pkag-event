@@ -15,11 +15,15 @@ export default function Register() {
   const [submitting, setSubmitting] = useState(false);
   const [success, setSuccess] = useState(null);
   const [errors, setErrors] = useState({});
+  const [settings, setSettings] = useState({});
   const [form, setForm] = useState({ full_name: '', email: '', phone: '', organization: '', ticket_count: 1 });
 
   useEffect(() => {
-    api.get(`/events/${slug}`)
-      .then(res => setEvent(res.data.data))
+    Promise.all([api.get(`/events/${slug}`), api.get('/settings')])
+      .then(([e, s]) => {
+        setEvent(e.data.data);
+        setSettings(s.data.data || {});
+      })
       .catch(() => navigate('/events'))
       .finally(() => setLoading(false));
   }, [slug, navigate]);
@@ -102,7 +106,7 @@ export default function Register() {
   if (success) {
     return (
       <div className="min-h-screen bg-slate-50">
-        <Navbar />
+        <Navbar settings={settings} />
         <div className="pt-20 pb-12 px-4 flex items-center justify-center">
           <div className="bg-white rounded-xl border border-slate-200 p-8 max-w-md w-full text-center animate-in">
             <div className="w-14 h-14 bg-emerald-100 rounded-full flex items-center justify-center mx-auto mb-4">
@@ -170,7 +174,7 @@ export default function Register() {
 
   return (
     <div className="min-h-screen bg-slate-50">
-      <Navbar />
+      <Navbar settings={settings} />
       <div className="pt-20 pb-12 px-4">
         <div className="max-w-lg mx-auto">
           <button 

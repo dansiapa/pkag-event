@@ -3,11 +3,18 @@ import { useLocation } from 'react-router-dom';
 import { MenuIcon, XIcon } from './icons';
 import { useLanguageStore } from '../hooks/useLanguage';
 
-export function Navbar() {
+export function Navbar({ settings = {} }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const { language, setLanguage } = useLanguageStore();
   const location = useLocation();
+
+  const siteName = (() => {
+    const val = settings.site_name;
+    if (!val) return 'PKAG Event';
+    if (typeof val === 'string') return val;
+    return val[language] || val.id || val.en || 'PKAG Event';
+  })();
 
   useEffect(() => {
     const handleScroll = () => setScrolled(window.scrollY > 10);
@@ -34,7 +41,7 @@ export function Navbar() {
             <div className="bg-white rounded-lg p-1.5 shadow-md">
               <img src="/pkag-logo.png" alt="PKAG" className="w-8 h-8 object-contain" />
             </div>
-            <span className="font-bold text-white text-lg tracking-tight">PKAG Event</span>
+            <span className="font-bold text-white text-lg tracking-tight">{siteName}</span>
           </a>
 
           {/* Desktop */}

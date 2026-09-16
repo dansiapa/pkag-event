@@ -71,6 +71,12 @@ export default function Landing() {
     return fallback;
   };
 
+  // Judul tab browser dapat diatur dari Pengaturan (browser_title / site_name)
+  useEffect(() => {
+    const title = g('browser_title') || g('site_name');
+    if (title) document.title = title;
+  }, [settings, language]);
+
   if (loading) {
     return <div className="min-h-screen bg-[#f5f5f5] flex items-center justify-center"><Loading size="lg" /></div>;
   }
@@ -95,7 +101,7 @@ export default function Landing() {
       {themeAnimation === 'snow' && <SnowfallAnimation />}
       {themeAnimation === 'confetti' && <ConfettiAnimation colors={[themeColors.primary, themeColors.secondary, themeColors.accent]} />}
       {themeAnimation === 'fireworks' && <FireworksAnimation colors={[themeColors.primary, themeColors.secondary, themeColors.accent]} />}
-      <Navbar />
+      <Navbar settings={settings} />
       
       {/* Hero */}
       <section id="beranda" className="relative overflow-hidden" style={{ backgroundColor: themeColors.primary }}>
@@ -111,6 +117,11 @@ export default function Landing() {
               </div>
             </div>
             <h1 className="text-4xl md:text-5xl lg:text-6xl font-bold text-white leading-tight">
+              {g('site_name') && (
+                <span className="block text-lg md:text-xl font-semibold text-white/80 uppercase tracking-widest mb-4">
+                  {g('site_name')}
+                </span>
+              )}
               {g('hero_title', 'Temukan Event Menarik Bersama Kami')}
             </h1>
             <p className="mt-6 text-lg text-white/80 leading-relaxed">
