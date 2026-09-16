@@ -19,10 +19,7 @@ export function Footer({ settings = {} }) {
       <div className="bg-[#002B5C] text-white">
         <div className="max-w-6xl mx-auto px-4 py-12">
           <div className="max-w-3xl mx-auto text-center">
-            <span className="text-[#E31937] font-semibold text-sm uppercase tracking-wider">
-              {language === 'en' ? 'About Us' : 'Tentang Kami'}
-            </span>
-            <h2 className="text-3xl md:text-4xl font-bold text-white mt-2 mb-6">
+            <h2 className="text-3xl md:text-4xl font-bold text-white mb-6">
               {g('about_title', language === 'en' ? 'About PKAG Event' : 'Tentang PKAG Event')}
             </h2>
             <p className="text-white/80 leading-relaxed text-lg mb-8">
