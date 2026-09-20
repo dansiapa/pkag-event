@@ -39,21 +39,80 @@ export default function FormPage() {
     });
   };
 
+  /**
+   * Menentukan apakah sebuah field harus ditampilkan berdasarkan logika kondisional.
+   * `condition_field_id` adalah id field sumber di database, tetapi data lama bisa berisi
+   * index array, jadi keduanya didukung.
+   */
   const shouldShow = (field) => {
-    if (!field.condition_field_id) return true;
-    const condField = form.fields.find((_, i) => i === field.condition_field_id);
+    if (field.condition_field_id === null || field.condition_field_id === undefined || field.condition_field_id === '') return true;
+    if (!form || !Array.isArray(form.fields)) return true;
+
+    // Cocokkan berdasarkan id field (bentuk yang benar), fallback ke index (data lama)
+    const condFieldId = field.condition_field_id;
+    let condField = form.fields.find(f => String(f.id) === String(condFieldId));
+    if (!condField) condField = form.fields.find((_, i) => String(i) === String(condFieldId));
     if (!condField) return true;
+
     const condValue = answers[condField.id];
-    if (field.condition_operator === 'equals') return condValue === field.condition_value;
-    if (field.condition_operator === 'not_equals') return condValue !== field.condition_value;
-    return true;
+    const expected = field.condition_value;
+    const operator = field.condition_operator || 'equals';
+
+    // Nilai kosong: kondisi belum diisi -> jangan sembunyikan field
+    if (expected === null || expected === undefined || expected === '') return true;
+
+    // Jawaban bertipe array (checkbox) -> dukung operator includes
+    const asArray = Array.isArray(condValue)
+      ? condValue.map(String)
+      : (condValue === undefined || condValue === null || condValue === '' ? [] : [String(condValue)]);
+
+    const expectedStr = String(expected);
+    const matches = asArray.some(v => v.trim().toLowerCase() === expectedStr.trim().toLowerCase());
+    const contains = asArray.some(v => v.trim().toLowerCase().includes(expectedStr.trim().toLowerCase()));
+
+    switch (operator) {
+      case 'not_equals': {
+        // Untuk checkbox multi-nilai: true bila tidak ada nilai yang sama
+        const current = asArray.map(v => v.trim().toLowerCase());
+        return !current.includes(expectedStr.trim().toLowerCase());
+      }
+      case 'includes': return contains;
+      case 'not_includes': return !contains;
+      case 'equals':
+      default: return matches;
+    }
   };
+
+  /** Field terlihat yang punya jawaban -> dipakai untuk validasi required & payload submit */
+  const visibleFields = form && Array.isArray(form.fields) ? form.fields.filter(shouldShow) : [];
+
+  const isVisible = (field) => visibleFields.some(f => String(f.id) === String(field.id));
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+
+    // Validasi required hanya untuk field yang benar-benar terlihat
+    const missing = visibleFields.find(f => {
+      if (!f.is_required || f.field_type === 'heading' || f.field_type === 'paragraph') return false;
+      const v = answers[f.id];
+      if (Array.isArray(v)) return v.length === 0;
+      return v === undefined || v === null || String(v).trim() === '';
+    });
+    if (missing) {
+      toast.error(t(`"${missing.label_id}" wajib diisi`, `"${missing.label_en || missing.label_id}" is required`));
+      return;
+    }
+
+    // Kirim jawaban field yang terlihat saja
+    const payload = {};
+    Object.entries(answers).forEach(([id, v]) => {
+      if (!isVisible({ id })) return;
+      if (Array.isArray(v) ? v.length : String(v ?? '').trim() !== '') payload[id] = v;
+    });
+
     setSubmitting(true);
     try {
-      await api.post(`/forms/${slug}/submit`, { answers });
+      await api.post(`/forms/${slug}/submit`, { answers: payload });
       setSubmitted(true);
     } catch (err) { toast.error(err.response?.data?.message || 'Failed'); }
     finally { setSubmitting(false); }
@@ -86,7 +145,7 @@ export default function FormPage() {
           <h1 className="text-2xl font-bold mb-2">{t(form.title_id, form.title_en)}</h1>
           {form.description_id && <p className="text-gray-500 mb-6">{t(form.description_id, form.description_en)}</p>}
           <form onSubmit={handleSubmit} className="space-y-4">
-            {form.fields.filter(shouldShow).map(field => (
+            {visibleFields.map(field => (
               <FieldRenderer key={field.id} field={field} value={answers[field.id]} onChange={updateAnswer} onCheckbox={handleCheckbox} t={t} />
             ))}
             <Button type="submit" className="w-full" loading={submitting}>{t('Kirim', 'Submit')}</Button>

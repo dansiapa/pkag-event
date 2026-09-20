@@ -7,6 +7,35 @@ const router = express.Router();
 
 const generateSlug = (title) => {
   return title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') + '-' + Date.now().toString(36);
+}
+
+// Resolve kondisi sebuah field.
+// `condition_field_id` yang dikirim frontend berisi INDEX field sumber (0-based) pada array
+// `fields`, karena id database belum ada saat field baru dibuat. Index tersebut di-resolve ke
+// id field asli hasil insert (`insertedIds`).
+//
+// Kondisi hanya valid bila menunjuk ke field SEBELUMNYA (num < index), sehingga referensi
+// ke diri sendiri atau ke field setelahnya otomatis ditolak.
+const VALID_OPERATORS = ['equals', 'not_equals', 'includes', 'not_includes'];
+const resolveCondition = (f, index, insertedIds) => {
+  const raw = f.condition_field_id;
+  if (raw === null || raw === undefined || raw === '') return null;
+  if (f.condition_value === null || f.condition_value === undefined || f.condition_value === '') return null;
+
+  const num = Number(raw);
+  if (!Number.isInteger(num)) return null;
+
+  // Field sumber harus SEBELUM field ini (tidak boleh diri sendiri / field setelahnya).
+  if (num < 0 || num >= index) return null;
+
+  // Nilai valid = index field sumber -> pakai id asli hasil insert
+  const fieldId = insertedIds[num];
+  if (!fieldId) return null;
+
+  const operator = VALID_OPERATORS.includes(f.condition_operator) ? f.condition_operator : 'equals';
+  const value = Array.isArray(f.condition_value) ? f.condition_value.join(',') : String(f.condition_value);
+
+  return { fieldId, operator, value };
 };
 
 // GET /api/forms - Admin: List all forms
@@ -63,14 +92,27 @@ router.post('/', authenticateToken, requireAdmin, sanitizeAll, async (req, res) 
     const formId = result.lastInsertRowid;
     
     if (fields && Array.isArray(fields)) {
+      // Pass 1: insert semua field, simpan id asli tiap field (index -> id)
+      const insertedIds = [];
       for (let i = 0; i < fields.length; i++) {
         const f = fields[i];
-        await db.prepare(`
+        const ins = await db.prepare(`
           INSERT INTO form_fields (form_id, field_type, label_id, label_en, placeholder_id, placeholder_en, options, is_required, display_order, condition_field_id, condition_operator, condition_value)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `).run(formId, f.field_type, f.label_id, f.label_en || f.label_id, f.placeholder_id || null, f.placeholder_en || null,
           f.options ? JSON.stringify(f.options) : null, f.is_required ? 1 : 0, i,
-          f.condition_field_id || null, f.condition_operator || null, f.condition_value || null);
+          null, null, null);
+        insertedIds.push(Number(ins.lastInsertRowid));
+      }
+
+      // Pass 2: resolve kondisi (dikirim sebagai index field sumber) menjadi id field asli
+      for (let i = 0; i < fields.length; i++) {
+        const f = fields[i];
+        const cond = resolveCondition(f, i, insertedIds);
+        if (!cond) continue;
+        await db.prepare(`
+          UPDATE form_fields SET condition_field_id = ?, condition_operator = ?, condition_value = ? WHERE id = ?
+        `).run(cond.fieldId, cond.operator, cond.value, insertedIds[i]);
       }
     }
     
@@ -99,14 +141,27 @@ router.put('/:id', authenticateToken, requireAdmin, sanitizeAll, async (req, res
     
     if (fields && Array.isArray(fields)) {
       await db.prepare('DELETE FROM form_fields WHERE form_id = ?').run(id);
+      // Pass 1: insert semua field, simpan id asli tiap field (index -> id)
+      const insertedIds = [];
       for (let i = 0; i < fields.length; i++) {
         const f = fields[i];
-        await db.prepare(`
+        const ins = await db.prepare(`
           INSERT INTO form_fields (form_id, field_type, label_id, label_en, placeholder_id, placeholder_en, options, is_required, display_order, condition_field_id, condition_operator, condition_value)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `).run(id, f.field_type, f.label_id, f.label_en || f.label_id, f.placeholder_id || null, f.placeholder_en || null,
           f.options ? JSON.stringify(f.options) : null, f.is_required ? 1 : 0, i,
-          f.condition_field_id || null, f.condition_operator || null, f.condition_value || null);
+          null, null, null);
+        insertedIds.push(Number(ins.lastInsertRowid));
+      }
+
+      // Pass 2: resolve kondisi (index field sumber) menjadi id field asli
+      for (let i = 0; i < fields.length; i++) {
+        const f = fields[i];
+        const cond = resolveCondition(f, i, insertedIds);
+        if (!cond) continue;
+        await db.prepare(`
+          UPDATE form_fields SET condition_field_id = ?, condition_operator = ?, condition_value = ? WHERE id = ?
+        `).run(cond.fieldId, cond.operator, cond.value, insertedIds[i]);
       }
     }
     res.json({ success: true, message: 'Form updated' });

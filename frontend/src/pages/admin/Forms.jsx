@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+﻿import { useState, useEffect } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import { PlusIcon, EditIcon, TrashIcon, EyeIcon, FileTextIcon, CopyIcon, BarChartIcon, DownloadIcon, SearchIcon } from '../../components/icons';
 import { Card, Button, Modal, Input, Loading, toast } from '../../components/ui';
@@ -12,8 +12,115 @@ const fieldTypes = [
   { value: 'rating', label: 'Rating' }, { value: 'heading', label: 'Heading' },
 ];
 
-const emptyForm = { title_id: '', description_id: '', is_public: true, allow_multiple: false, fields: [] };
+// Tipe field yang bisa menerima jawaban (dipakai sebagai sumber kondisi / section)
+const ANSWERABLE_TYPES = ['text', 'textarea', 'email', 'phone', 'number', 'date', 'select', 'radio', 'checkbox', 'rating'];
+
+const operators = [
+  { value: 'equals', label: 'sama dengan (equals)' },
+  { value: 'not_equals', label: 'tidak sama dengan (not equals)' },
+  { value: 'includes', label: 'mengandung (includes)' },
+  { value: 'not_includes', label: 'tidak mengandung (not includes)' },
+];
+
+const emptyForm = { title_id: '', description_id: '', is_public: true, allow_multiple: false, fields: [], sections: [] };
 const emptyField = { field_type: 'text', label_id: '', options: [], is_required: false };
+const emptySection = { title_id: '', description_id: '', condition_field_id: null, condition_operator: 'equals', condition_value: '', fields: [] };
+
+const isAnswerable = (f) => ANSWERABLE_TYPES.includes(f.field_type);
+
+/**
+ * Normalisasi data form dari API (fields datar) menjadi struktur sections.
+ * Field bertipe `heading` diperlakukan sebagai penanda awal section baru.
+ *
+ * `condition_field_id` dari API berisi id database. Di UI kita memakai key
+ * "sIdx:fIdx" (index section : index pertanyaan) agar stabil saat pertanyaan
+ * disusun ulang / dihapus sebelum disimpan. Konversinya dilakukan di sini.
+ */
+const buildSections = (fields = []) => {
+  const sections = [];
+  const idToKey = new Map(); // id database field -> "sIdx:fIdx"
+  let current = null;
+  let currentSectionIdx = -1;
+
+  fields.forEach(f => {
+    if (f.field_type === 'heading') {
+      current = {
+        title_id: f.label_id || '',
+        description_id: f.placeholder_id || '',
+        condition_field_id: null, // di-resolve di pass kedua
+        condition_operator: f.condition_operator || 'equals',
+        condition_value: f.condition_value || '',
+        _rawConditionId: f.condition_field_id,
+        fields: [],
+      };
+      sections.push(current);
+      currentSectionIdx = sections.length - 1;
+    } else {
+      if (!current) {
+        current = { ...emptySection, fields: [] };
+        sections.push(current);
+        currentSectionIdx = sections.length - 1;
+      }
+      idToKey.set(String(f.id), `${currentSectionIdx}:${current.fields.length}`);
+      current.fields.push({
+        field_type: f.field_type,
+        label_id: f.label_id || '',
+        options: f.options || [],
+        is_required: !!f.is_required,
+      });
+    }
+  });
+
+  // Pass kedua: ubah id database -> key "sIdx:fIdx"
+  sections.forEach(sec => {
+    const raw = sec._rawConditionId;
+    delete sec._rawConditionId;
+    if (raw === null || raw === undefined || raw === '') return;
+    const key = idToKey.get(String(raw));
+    // Bila tidak ketemu (mis. field sumber sudah dihapus), biarkan kosong agar user memilih ulang
+    sec.condition_field_id = key || null;
+  });
+
+  return sections;
+};
+
+/**
+ * Flatten sections kembali menjadi array fields untuk dikirim ke API.
+ * Setiap section menjadi satu field bertipe `heading` (membawa kondisi section),
+ * diikuti field-field pertanyaannya. `condition_field_id` masih berupa index global
+ * field pada array hasil flatten â€” backend akan resolve index -> id database.
+ */
+const flattenSections = (sections = []) => {
+  const out = [];
+  const indexOfSource = new Map(); // key "sIdx:fIdx" -> index global
+  sections.forEach((sec, sIdx) => {
+    const condSourceKey = (sec.condition_field_id === null || sec.condition_field_id === undefined) ? null : String(sec.condition_field_id);
+    out.push({
+      field_type: 'heading',
+      label_id: (sec.title_id || '').trim() || `Section ${sIdx + 1}`,
+      label_en: (sec.title_id || '').trim() || `Section ${sIdx + 1}`,
+      placeholder_id: sec.description_id || null,
+      placeholder_en: sec.description_id || null,
+      options: null,
+      is_required: false,
+      condition_field_id: condSourceKey !== null ? indexOfSource.get(condSourceKey) ?? null : null,
+      condition_operator: sec.condition_operator || 'equals',
+      condition_value: sec.condition_value || '',
+    });
+    sec.fields.forEach((f, fIdx) => {
+      indexOfSource.set(`${sIdx}:${fIdx}`, out.length);
+      out.push({
+        ...f,
+        label_id: (f.label_id || '').trim(),
+        label_en: f.label_en || (f.label_id || '').trim(),
+        condition_field_id: null,
+        condition_operator: null,
+        condition_value: null,
+      });
+    });
+  });
+  return out;
+};
 
 export default function AdminForms() {
   const { isAdmin } = useOutletContext() || {};
@@ -31,7 +138,8 @@ export default function AdminForms() {
 
   const handleEdit = async (f) => {
     const res = await api.get(`/forms/admin/${f.id}`);
-    setForm({ ...res.data.data, fields: res.data.data.fields || [] });
+    const data = res.data.data;
+    setForm({ ...data, sections: buildSections(data.fields || []) });
     setEditingForm(f); setShowModal(true);
   };
 
@@ -40,21 +148,102 @@ export default function AdminForms() {
     setResponses(res.data.data); setShowResponses(f);
   };
 
-  const addField = () => setForm(p => ({ ...p, fields: [...p.fields, { ...emptyField }] }));
-  const updateField = (i, k, v) => setForm(p => { const f = [...p.fields]; f[i] = { ...f[i], [k]: v }; return { ...p, fields: f }; });
-  const removeField = (i) => setForm(p => ({ ...p, fields: p.fields.filter((_, x) => x !== i) }));
+  // ---- Section helpers ----
+  const addSection = () => setForm(p => ({ ...p, sections: [...(p.sections || []), { ...emptySection, fields: [] }] }));
+  const updateSection = (sIdx, key, value) => setForm(p => {
+    const sections = [...(p.sections || [])];
+    sections[sIdx] = { ...sections[sIdx], [key]: value };
+    return { ...p, sections };
+  });
+  const removeSection = (sIdx) => setForm(p => ({ ...p, sections: (p.sections || []).filter((_, x) => x !== sIdx) }));
+
+  // ---- Field helpers (di dalam section) ----
+  const addField = (sIdx) => setForm(p => {
+    const sections = [...(p.sections || [])];
+    sections[sIdx] = { ...sections[sIdx], fields: [...sections[sIdx].fields, { ...emptyField }] };
+    return { ...p, sections };
+  });
+  const updateField = (sIdx, fIdx, key, value) => setForm(p => {
+    const sections = [...(p.sections || [])];
+    const fields = [...sections[sIdx].fields];
+    fields[fIdx] = { ...fields[fIdx], [key]: value };
+    sections[sIdx] = { ...sections[sIdx], fields };
+    return { ...p, sections };
+  });
+  const removeField = (sIdx, fIdx) => setForm(p => {
+    const sections = [...(p.sections || [])];
+    sections[sIdx] = { ...sections[sIdx], fields: sections[sIdx].fields.filter((_, x) => x !== fIdx) };
+    return { ...p, sections };
+  });
+
+  /**
+   * Tambah section baru yang dibuka berdasarkan jawaban sebuah pertanyaan.
+   * `sourceKey` berbentuk "sIdx:fIdx" (pertanyaan sumber).
+   */
+  const addDependentSection = (sourceKey) => setForm(p => {
+    const sections = [...(p.sections || [])];
+    const [sIdx, fIdx] = String(sourceKey).split(':').map(Number);
+    const src = sections[sIdx]?.fields?.[fIdx];
+    if (!src) return p;
+    const next = {
+      ...emptySection,
+      title_id: '',
+      condition_field_id: sourceKey,
+      condition_operator: 'equals',
+      condition_value: (src.options && src.options[0]) || '',
+      fields: [],
+    };
+    // Letakkan tepat setelah section sumber agar alur logis
+    const insertAt = sIdx + 1;
+    sections.splice(insertAt, 0, next);
+    return { ...p, sections };
+  });
+
+  /** Daftar pertanyaan (lintas section) yang bisa dijadikan syarat, sebelum section tertentu. */
+  const getSourceQuestions = (beforeSectionIdx) => {
+    const out = [];
+    (form.sections || []).forEach((sec, sIdx) => {
+      if (sIdx >= beforeSectionIdx) return;
+      sec.fields.forEach((f, fIdx) => {
+        if (isAnswerable(f)) out.push({ key: `${sIdx}:${fIdx}`, field: f, sectionIdx: sIdx, label: `${sec.title_id || `Section ${sIdx + 1}`} â€º ${f.label_id || `Pertanyaan #${fIdx + 1}`}` });
+      });
+    });
+    return out;
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!form.title_id) { toast.error('Judul wajib diisi'); return; }
-    const emptyLabel = form.fields.findIndex(f => !f.label_id || !f.label_id.trim());
-    if (emptyLabel !== -1) { toast.error(`Label field #${emptyLabel + 1} wajib diisi`); return; }
+    const sections = form.sections || [];
+    if (sections.length === 0) { toast.error('Minimal buat 1 section dulu'); return; }
+    const noTitle = sections.findIndex(s => !s.title_id || !s.title_id.trim());
+    if (noTitle !== -1) { toast.error(`Judul Section #${noTitle + 1} wajib diisi`); return; }
+
+    // Validasi: semua section (kecuali section pertama) harus punya syarat lengkap
+    for (let s = 1; s < sections.length; s++) {
+      const sec = sections[s];
+      const hasCond = sec.condition_field_id !== null && sec.condition_field_id !== undefined && sec.condition_field_id !== '';
+      if (!hasCond) { toast.error(`Section "${sec.title_id}" belum punya syarat pembuka. Pilih pertanyaan pemicunya.`); return; }
+      if (sec.condition_value === '' || sec.condition_value === null || sec.condition_value === undefined) {
+        toast.error(`Nilai syarat untuk Section "${sec.title_id}" belum diisi`); return;
+      }
+    }
+
+    const emptyFieldLoc = (() => {
+      for (let s = 0; s < sections.length; s++) {
+        const idx = sections[s].fields.findIndex(f => !f.label_id || !f.label_id.trim());
+        if (idx !== -1) return { s, idx };
+      }
+      return null;
+    })();
+    if (emptyFieldLoc) { toast.error(`Label pertanyaan #${emptyFieldLoc.idx + 1} di Section "${sections[emptyFieldLoc.s].title_id}" wajib diisi`); return; }
+
     setSaving(true);
     const cleaned = {
       ...form,
       title_en: form.title_en || form.title_id,
       success_message_en: form.success_message_en || form.success_message_id,
-      fields: form.fields.map(f => ({ ...f, label_id: f.label_id.trim(), label_en: f.label_en || f.label_id.trim() }))
+      fields: flattenSections(sections),
     };
     try {
       editingForm ? await api.put(`/forms/${editingForm.id}`, cleaned) : await api.post('/forms', cleaned);
@@ -86,7 +275,7 @@ export default function AdminForms() {
       ) : (
         <div className="grid gap-4">{forms.map(f => (
           <Card key={f.id} className="p-4 flex items-center justify-between">
-            <div><h3 className="font-semibold">{f.title_id}</h3><p className="text-sm text-gray-500">{f.field_count} fields · {f.response_count} responses</p></div>
+            <div><h3 className="font-semibold">{f.title_id}</h3><p className="text-sm text-gray-500">{f.field_count} fields Â· {f.response_count} responses</p></div>
             <div className="flex gap-2">
               <Button variant="secondary" size="sm" onClick={() => copyLink(f.slug)}><CopyIcon className="w-4 h-4" /></Button>
               <Button variant="secondary" size="sm" onClick={() => handleViewResponses(f)}><BarChartIcon className="w-4 h-4" /></Button>
@@ -102,14 +291,32 @@ export default function AdminForms() {
         ))}</div>
       )}
 
-      <FormModal show={showModal} onClose={() => setShowModal(false)} form={form} setForm={setForm} onSubmit={handleSubmit} saving={saving} editing={!!editingForm} fieldTypes={fieldTypes} addField={addField} updateField={updateField} removeField={removeField} />
+      <FormModal
+        show={showModal}
+        onClose={() => setShowModal(false)}
+        form={form}
+        setForm={setForm}
+        onSubmit={handleSubmit}
+        saving={saving}
+        editing={!!editingForm}
+        fieldTypes={fieldTypes}
+        addSection={addSection}
+        updateSection={updateSection}
+        removeSection={removeSection}
+        addField={addField}
+        updateField={updateField}
+        removeField={removeField}
+        addDependentSection={addDependentSection}
+        getSourceQuestions={getSourceQuestions}
+      />
       <ResponsesModal show={!!showResponses} onClose={() => setShowResponses(null)} title={showResponses?.title_id} responses={responses} />
     </div>
   );
 }
 
-function FormModal({ show, onClose, form, setForm, onSubmit, saving, editing, fieldTypes, addField, updateField, removeField }) {
+function FormModal({ show, onClose, form, setForm, onSubmit, saving, editing, fieldTypes, addSection, updateSection, removeSection, addField, updateField, removeField, addDependentSection, getSourceQuestions }) {
   if (!show) return null;
+  const sections = form.sections || [];
   return (
     <Modal isOpen={show} onClose={onClose} title={editing ? 'Edit Form' : 'Buat Form'} size="xl">
       <form onSubmit={onSubmit} className="space-y-4 max-h-[70vh] overflow-y-auto pr-2">
@@ -123,71 +330,172 @@ function FormModal({ show, onClose, form, setForm, onSubmit, saving, editing, fi
           <label className="flex items-center gap-2"><input type="checkbox" checked={form.is_public} onChange={e => setForm({...form, is_public: e.target.checked})} />Public</label>
           <label className="flex items-center gap-2"><input type="checkbox" checked={form.allow_multiple} onChange={e => setForm({...form, allow_multiple: e.target.checked})} />Allow Multiple</label>
         </div>
+
         <div className="border-t pt-4">
-          <div className="flex justify-between mb-3"><h3 className="font-semibold">Fields</h3><Button type="button" size="sm" onClick={addField}><PlusIcon className="w-4 h-4 mr-1" />Add</Button></div>
-          {form.fields.map((field, i) => (
-            <div key={i} className="p-3 mb-2 bg-gray-50 rounded border">
-              <div className="flex justify-between mb-2"><span className="text-xs text-gray-500">#{i+1}</span><button type="button" onClick={() => removeField(i)} className="text-red-500"><TrashIcon className="w-4 h-4" /></button></div>
-              <div className="grid grid-cols-2 gap-2 mb-2">
-                <select value={field.field_type} onChange={e => updateField(i, 'field_type', e.target.value)} className="px-2 py-1 border rounded text-sm">{fieldTypes.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}</select>
-                <input placeholder="Label" value={field.label_id} onChange={e => updateField(i, 'label_id', e.target.value)} className="px-2 py-1 border rounded text-sm" />
-              </div>
-              {['select', 'radio', 'checkbox'].includes(field.field_type) && (
-                <div className="mb-2 p-2 bg-gray-50 rounded border border-dashed">
-                  <div className="flex justify-between items-center mb-2">
-                    <span className="text-xs font-semibold text-gray-600 uppercase">Opsi Dropdown/Pilihan:</span>
-                    <Button 
-                      type="button" 
-                      size="xs" 
-                      onClick={() => {
-                        const newOptions = [...(field.options || []), `Option ${(field.options || []).length + 1}`];
-                        updateField(i, 'options', newOptions);
-                      }}
-                    >
-                      + Tambah Opsi
-                    </Button>
-                  </div>
-                  <div className="space-y-1 max-h-40 overflow-y-auto pr-1">
-                    {(field.options || []).map((opt, optIdx) => (
-                      <div key={optIdx} className="flex gap-1">
-                        <input
-                          value={opt}
-                          onChange={(e) => {
-                            const newOptions = [...field.options];
-                            newOptions[optIdx] = e.target.value;
-                            updateField(i, 'options', newOptions);
-                          }}
-                          className="flex-1 px-2 py-1 border rounded text-sm"
-                          placeholder={`Opsi ${optIdx + 1}`}
-                        />
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const newOptions = field.options.filter((_, idx) => idx !== optIdx);
-                            updateField(i, 'options', newOptions);
-                          }}
-                          className="p-1 text-red-500 hover:bg-red-50 rounded"
-                        >
-                          <TrashIcon className="w-4 h-4" />
-                        </button>
-                      </div>
-                    ))}
-                    {(field.options || []).length === 0 && (
-                      <p className="text-xs text-gray-400 text-center py-2">Belum ada opsi. Klik Tambah Opsi.</p>
-                    )}
-                  </div>
-                </div>
-              )}
-              <label className="flex items-center gap-1 text-sm"><input type="checkbox" checked={field.is_required} onChange={e => updateField(i, 'is_required', e.target.checked)} />Required</label>
+          <div className="flex justify-between items-center mb-3">
+            <div>
+              <h3 className="font-semibold">Sections</h3>
+              <p className="text-xs text-gray-500">Buat section dulu, lalu tambahkan pertanyaan di dalamnya.</p>
             </div>
+            <Button type="button" size="sm" onClick={addSection}><PlusIcon className="w-4 h-4 mr-1" />Buat Section</Button>
+          </div>
+
+          {sections.length === 0 ? (
+            <div className="text-center py-8 border-2 border-dashed rounded-lg text-gray-500">
+              <p className="font-medium mb-1">Belum ada section</p>
+              <p className="text-sm">Klik <strong>Buat Section</strong> untuk memulai.</p>
+            </div>
+          ) : sections.map((sec, sIdx) => (
+            <SectionCard
+              key={sIdx}
+              sIdx={sIdx}
+              sec={sec}
+              sections={sections}
+              fieldTypes={fieldTypes}
+              updateSection={updateSection}
+              removeSection={removeSection}
+              addField={addField}
+              updateField={updateField}
+              removeField={removeField}
+              addDependentSection={addDependentSection}
+              getSourceQuestions={getSourceQuestions}
+            />
           ))}
         </div>
+
         <div className="flex justify-end gap-3 pt-4 border-t">
           <Button type="button" variant="secondary" onClick={onClose}>Batal</Button>
           <Button type="submit" loading={saving}>{saving ? 'Saving...' : 'Simpan'}</Button>
         </div>
       </form>
     </Modal>
+  );
+}
+
+/**
+ * SectionCard
+ * Satu section form: judul + deskripsi + syarat pembuka + daftar pertanyaan.
+ * Section pertama tidak butuh syarat (selalu tampil); section berikutnya dibuka
+ * berdasarkan jawaban sebuah pertanyaan dari section sebelumnya.
+ */
+function SectionCard({ sIdx, sec, sections, fieldTypes, updateSection, removeSection, addField, updateField, removeField, addDependentSection, getSourceQuestions }) {
+  const isFirst = sIdx === 0;
+  const sources = getSourceQuestions(sIdx);
+
+  const condKey = sec.condition_field_id === null || sec.condition_field_id === undefined ? '' : String(sec.condition_field_id);
+  const [srcS, srcF] = condKey === '' ? [NaN, NaN] : condKey.split(':').map(Number);
+  const srcField = Number.isInteger(srcS) ? sections?.[srcS]?.fields?.[srcF] : null;
+  const srcHasOptions = !!(srcField && srcField.options && srcField.options.length > 0);
+
+  return (
+    <div className="mb-3 border-2 rounded-lg overflow-hidden">
+      <div className={`px-3 py-2 flex items-center justify-between ${isFirst ? 'bg-[#002B5C] text-white' : 'bg-amber-50 border-b'}`}>
+        <div className="flex items-center gap-2">
+          <span className={`text-xs font-bold px-2 py-0.5 rounded ${isFirst ? 'bg-white/20' : 'bg-amber-200 text-amber-900'}`}>
+            SECTION {sIdx + 1}
+          </span>
+          {!isFirst && (
+            <span className="text-xs text-amber-800">
+              {srcField
+                ? <>Terbuka jika <strong>{srcField.label_id || `Pertanyaan #${srcF + 1}`}</strong> = <strong>{sec.condition_value || '(belum diisi)'}</strong></>
+                : 'Belum punya syarat pembuka'}
+            </span>
+          )}
+          {isFirst && <span className="text-xs text-white/80">Selalu tampil</span>}
+        </div>
+        {!isFirst && (
+          <button type="button" onClick={() => removeSection(sIdx)} className="text-red-600 hover:text-red-800" title="Hapus section">
+            <TrashIcon className="w-4 h-4" />
+          </button>
+        )}
+      </div>
+
+      <div className="p-3 bg-white">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-2 mb-2">
+          <input
+            placeholder="Judul Section (mis. Data Kampus) *"
+            value={sec.title_id || ''}
+            onChange={e => updateSection(sIdx, 'title_id', e.target.value)}
+            className="px-2 py-1.5 border rounded text-sm font-medium"
+          />
+          <input
+            placeholder="Deskripsi section (opsional)"
+            value={sec.description_id || ''}
+            onChange={e => updateSection(sIdx, 'description_id', e.target.value)}
+            className="px-2 py-1.5 border rounded text-sm"
+          />
+        </div>
+        {/* Syarat pembuka section */}
+        {!isFirst && (
+          <div className="mb-3 p-2 bg-amber-50 border border-amber-200 rounded">
+            <p className="text-xs font-semibold text-amber-900 uppercase mb-2">Syarat Buka Section Ini</p>
+            {sources.length === 0 ? (
+              <p className="text-xs text-amber-700">
+                Belum ada pertanyaan di section sebelumnya. Tambahkan pertanyaan (Dropdown/Radio) dulu agar bisa dijadikan syarat.
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                <select
+                  value={condKey}
+                  onChange={e => updateSection(sIdx, 'condition_field_id', e.target.value === '' ? null : e.target.value)}
+                  className="px-2 py-1 border rounded text-sm"
+                >
+                  <option value="">-- pilih pertanyaan --</option>
+                  {sources.map(s => <option key={s.key} value={s.key}>{s.label}</option>)}
+                </select>
+                <select
+                  value={sec.condition_operator || 'equals'}
+                  onChange={e => updateSection(sIdx, 'condition_operator', e.target.value)}
+                  className="px-2 py-1 border rounded text-sm"
+                >
+                  {operators.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                </select>
+                {srcHasOptions ? (
+                  <select
+                    value={sec.condition_value || ''}
+                    onChange={e => updateSection(sIdx, 'condition_value', e.target.value)}
+                    className="px-2 py-1 border rounded text-sm"
+                  >
+                    <option value="">-- pilih nilai --</option>
+                    {(srcField.options || []).map((o, oi) => <option key={oi} value={o}>{o}</option>)}
+                  </select>
+                ) : (
+                  <input
+                    placeholder="Nilai pembanding"
+                    value={sec.condition_value || ''}
+                    onChange={e => updateSection(sIdx, 'condition_value', e.target.value)}
+                    className="px-2 py-1 border rounded text-sm"
+                  />
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Pertanyaan di dalam section */}
+        <div className="flex justify-between items-center mb-2">
+          <span className="text-xs font-semibold text-gray-600 uppercase">Pertanyaan ({sec.fields.length})</span>
+          <Button type="button" size="xs" onClick={() => addField(sIdx)}><PlusIcon className="w-3 h-3 mr-1" />Tambah Pertanyaan</Button>
+        </div>
+
+        {sec.fields.length === 0 ? (
+          <p className="text-xs text-gray-400 text-center py-3 border border-dashed rounded">
+            Belum ada pertanyaan. Klik Tambah Pertanyaan.
+          </p>
+        ) : sec.fields.map((field, fIdx) => (
+          <FieldCard
+            key={fIdx}
+            sIdx={sIdx}
+            fIdx={fIdx}
+            field={field}
+            fieldTypes={fieldTypes}
+            updateField={updateField}
+            removeField={removeField}
+            makeDependency={() => addDependentSection(`${sIdx}:${fIdx}`)}
+          />
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -307,3 +615,107 @@ function ResponsesModal({ show, onClose, title, responses }) {
     </Modal>
   );
 }
+
+/**
+ * FieldCard
+ * Satu pertanyaan di dalam section: tipe, label, opsi (bila perlu), required,
+ * dan tombol "Jadikan Syarat Section Baru".
+ */
+function FieldCard({ sIdx, fIdx, field, fieldTypes, updateField, removeField, makeDependency }) {
+  const hasOptions = ['select', 'radio', 'checkbox'].includes(field.field_type);
+  const canBeSource = isAnswerable(field);
+
+  return (
+    <div className="p-2.5 mb-2 bg-gray-50 rounded border">
+      <div className="flex justify-between items-center mb-2">
+        <span className="text-xs text-gray-500">Pertanyaan #{fIdx + 1}</span>
+        <button type="button" onClick={() => removeField(sIdx, fIdx)} className="text-red-500 hover:text-red-700">
+          <TrashIcon className="w-4 h-4" />
+        </button>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-2 mb-2">
+        <select
+          value={field.field_type}
+          onChange={e => updateField(sIdx, fIdx, 'field_type', e.target.value)}
+          className="px-2 py-1 border rounded text-sm"
+        >
+          {fieldTypes.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
+        </select>
+        <input
+          placeholder="Label pertanyaan *"
+          value={field.label_id || ''}
+          onChange={e => updateField(sIdx, fIdx, 'label_id', e.target.value)}
+          className="px-2 py-1 border rounded text-sm"
+        />
+      </div>
+
+      {hasOptions && (
+        <div className="mb-2 p-2 bg-white rounded border border-dashed">
+          <div className="flex justify-between items-center mb-2">
+            <span className="text-xs font-semibold text-gray-600 uppercase">Opsi Pilihan</span>
+            <Button
+              type="button"
+              size="xs"
+              onClick={() => {
+                const cur = field.options || [];
+                updateField(sIdx, fIdx, 'options', [...cur, `Opsi ${cur.length + 1}`]);
+              }}
+            >
+              + Tambah Opsi
+            </Button>
+          </div>
+          <div className="space-y-1 max-h-40 overflow-y-auto pr-1">
+            {(field.options || []).map((opt, optIdx) => (
+              <div key={optIdx} className="flex gap-1">
+                <input
+                  value={opt}
+                  onChange={(e) => {
+                    const next = [...field.options];
+                    next[optIdx] = e.target.value;
+                    updateField(sIdx, fIdx, 'options', next);
+                  }}
+                  className="flex-1 px-2 py-1 border rounded text-sm"
+                  placeholder={`Opsi ${optIdx + 1}`}
+                />
+                <button
+                  type="button"
+                  onClick={() => updateField(sIdx, fIdx, 'options', field.options.filter((_, idx) => idx !== optIdx))}
+                  className="p-1 text-red-500 hover:bg-red-50 rounded"
+                >
+                  <TrashIcon className="w-4 h-4" />
+                </button>
+              </div>
+            ))}
+            {(field.options || []).length === 0 && (
+              <p className="text-xs text-gray-400 text-center py-2">Belum ada opsi. Klik Tambah Opsi.</p>
+            )}
+          </div>
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <label className="flex items-center gap-1 text-sm">
+          <input
+            type="checkbox"
+            checked={!!field.is_required}
+            onChange={e => updateField(sIdx, fIdx, 'is_required', e.target.checked)}
+          />Required
+        </label>
+
+        {canBeSource && (
+          <Button
+            type="button"
+            size="xs"
+            variant="secondary"
+            onClick={makeDependency}
+            title="Buat section baru yang terbuka berdasarkan jawaban pertanyaan ini"
+          >
+            <PlusIcon className="w-3 h-3 mr-1" />Jadikan Syarat Section Baru
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+

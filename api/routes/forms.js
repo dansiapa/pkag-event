@@ -78,12 +78,43 @@ router.post('/:slug/submit', sanitizeAll, async (req, res) => {
       }
     }
     
-    const fields = await db.prepare('SELECT * FROM form_fields WHERE form_id = ?').all(form.id);
+    const fields = await db.prepare('SELECT * FROM form_fields WHERE form_id = ? ORDER BY display_order ASC').all(form.id);
     
-    for (const field of fields) {
+    // Resolusi logika kondisional: field yang tersembunyi tidak boleh divalidasi required
+    // maupun disimpan, karena di sisi klien field tersebut tidak dirender.
+    const isFieldVisible = (field) => {
+      const condId = field.condition_field_id;
+      if (condId === null || condId === undefined || condId === '') return true;
+      const expected = field.condition_value;
+      if (expected === null || expected === undefined || expected === '') return true;
+
+      let source = fields.find(f => String(f.id) === String(condId));
+      if (!source) source = fields[Number(condId)];
+      if (!source) return true;
+
+      const raw = answers?.[source.id];
+      const asArray = Array.isArray(raw)
+        ? raw.map(String)
+        : (raw === undefined || raw === null || raw === '' ? [] : [String(raw)]);
+      const exp = String(expected).trim().toLowerCase();
+      const norm = asArray.map(v => v.trim().toLowerCase());
+
+      switch (field.condition_operator || 'equals') {
+        case 'not_equals': return !norm.includes(exp);
+        case 'includes': return norm.some(v => v.includes(exp));
+        case 'not_includes': return !norm.some(v => v.includes(exp));
+        case 'equals':
+        default: return norm.includes(exp);
+      }
+    };
+    
+    const visibleFields = fields.filter(isFieldVisible);
+    const visibleIds = new Set(visibleFields.map(f => String(f.id)));
+    
+    for (const field of visibleFields) {
       if (field.is_required && field.field_type !== 'heading' && field.field_type !== 'paragraph') {
         const answer = answers?.[field.id];
-        if (!answer || (typeof answer === 'string' && !answer.trim())) {
+        if (!answer || (typeof answer === 'string' && !answer.trim()) || (Array.isArray(answer) && answer.length === 0)) {
           return res.status(400).json({ success: false, message: `Field "${field.label_id}" is required` });
         }
       }
@@ -97,6 +128,8 @@ router.post('/:slug/submit', sanitizeAll, async (req, res) => {
     
     for (const field of fields) {
       if (field.field_type === 'heading' || field.field_type === 'paragraph') continue;
+      // Field tersembunyi (kondisi tidak terpenuhi) tidak disimpan
+      if (!visibleIds.has(String(field.id))) continue;
       const answer = answers?.[field.id];
       if (answer !== undefined && answer !== null) {
         const answerText = typeof answer === 'object' ? JSON.stringify(answer) : String(answer);
