@@ -62,6 +62,8 @@ const buildSections = (fields = []) => {
         currentSectionIdx = sections.length - 1;
       }
       idToKey.set(String(f.id), `${currentSectionIdx}:${current.fields.length}`);
+      // Field anak menyimpan syarat section-nya (warisan). Di builder, syarat itu
+      // ditampilkan di level section, bukan per pertanyaan.
       current.fields.push({
         field_type: f.field_type,
         label_id: f.label_id || '',
@@ -95,6 +97,7 @@ const flattenSections = (sections = []) => {
   const indexOfSource = new Map(); // key "sIdx:fIdx" -> index global
   sections.forEach((sec, sIdx) => {
     const condSourceKey = (sec.condition_field_id === null || sec.condition_field_id === undefined) ? null : String(sec.condition_field_id);
+    const condIndex = condSourceKey !== null ? (indexOfSource.get(condSourceKey) ?? null) : null;
     out.push({
       field_type: 'heading',
       label_id: (sec.title_id || '').trim() || `Section ${sIdx + 1}`,
@@ -103,19 +106,21 @@ const flattenSections = (sections = []) => {
       placeholder_en: sec.description_id || null,
       options: null,
       is_required: false,
-      condition_field_id: condSourceKey !== null ? indexOfSource.get(condSourceKey) ?? null : null,
+      condition_field_id: condIndex,
       condition_operator: sec.condition_operator || 'equals',
       condition_value: sec.condition_value || '',
     });
     sec.fields.forEach((f, fIdx) => {
       indexOfSource.set(`${sIdx}:${fIdx}`, out.length);
+      // Pertanyaan mewarisi syarat section-nya, sehingga seluruh isi section
+      // ikut tersembunyi/muncul bersama heading-nya.
       out.push({
         ...f,
         label_id: (f.label_id || '').trim(),
         label_en: f.label_en || (f.label_id || '').trim(),
-        condition_field_id: null,
-        condition_operator: null,
-        condition_value: null,
+        condition_field_id: condIndex,
+        condition_operator: condIndex !== null ? (sec.condition_operator || 'equals') : null,
+        condition_value: condIndex !== null ? (sec.condition_value || '') : null,
       });
     });
   });

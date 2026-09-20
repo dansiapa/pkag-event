@@ -43,44 +43,62 @@ export default function FormPage() {
    * Menentukan apakah sebuah field harus ditampilkan berdasarkan logika kondisional.
    * `condition_field_id` adalah id field sumber di database, tetapi data lama bisa berisi
    * index array, jadi keduanya didukung.
+   *
+   * Untuk data lama, pertanyaan di dalam section bersyarat belum menyimpan kondisinya
+   * sendiri. Karena itu kita juga mewarisi kondisi dari heading section terdekat di atasnya.
    */
   const shouldShow = (field) => {
-    if (field.condition_field_id === null || field.condition_field_id === undefined || field.condition_field_id === '') return true;
+    const check = (f, inherited) => {
+      const condId = (f.condition_field_id === null || f.condition_field_id === undefined || f.condition_field_id === '')
+        ? (inherited ? inherited.condition_field_id : null)
+        : f.condition_field_id;
+      if (condId === null || condId === undefined || condId === '') return true;
+
+      const expected = (f.condition_value === null || f.condition_value === undefined || f.condition_value === '')
+        ? (inherited ? inherited.condition_value : '')
+        : f.condition_value;
+      if (expected === null || expected === undefined || expected === '') return true;
+
+      const operator = f.condition_operator || (inherited ? inherited.condition_operator : null) || 'equals';
+
+      // Cocokkan berdasarkan id field (bentuk yang benar), fallback ke index (data lama)
+      let condField = form.fields.find(x => String(x.id) === String(condId));
+      if (!condField) condField = form.fields.find((_, i) => String(i) === String(condId));
+      if (!condField) return true;
+
+      const condValue = answers[condField.id];
+      const asArray = Array.isArray(condValue)
+        ? condValue.map(String)
+        : (condValue === undefined || condValue === null || condValue === '' ? [] : [String(condValue)]);
+
+      const e = String(expected).trim().toLowerCase();
+      const norm = asArray.map(v => v.trim().toLowerCase());
+
+      switch (operator) {
+        case 'not_equals': return !norm.includes(e);
+        case 'includes': return norm.some(v => v.includes(e));
+        case 'not_includes': return !norm.some(v => v.includes(e));
+        case 'equals':
+        default: return norm.includes(e);
+      }
+    };
+
     if (!form || !Array.isArray(form.fields)) return true;
 
-    // Cocokkan berdasarkan id field (bentuk yang benar), fallback ke index (data lama)
-    const condFieldId = field.condition_field_id;
-    let condField = form.fields.find(f => String(f.id) === String(condFieldId));
-    if (!condField) condField = form.fields.find((_, i) => String(i) === String(condFieldId));
-    if (!condField) return true;
-
-    const condValue = answers[condField.id];
-    const expected = field.condition_value;
-    const operator = field.condition_operator || 'equals';
-
-    // Nilai kosong: kondisi belum diisi -> jangan sembunyikan field
-    if (expected === null || expected === undefined || expected === '') return true;
-
-    // Jawaban bertipe array (checkbox) -> dukung operator includes
-    const asArray = Array.isArray(condValue)
-      ? condValue.map(String)
-      : (condValue === undefined || condValue === null || condValue === '' ? [] : [String(condValue)]);
-
-    const expectedStr = String(expected);
-    const matches = asArray.some(v => v.trim().toLowerCase() === expectedStr.trim().toLowerCase());
-    const contains = asArray.some(v => v.trim().toLowerCase().includes(expectedStr.trim().toLowerCase()));
-
-    switch (operator) {
-      case 'not_equals': {
-        // Untuk checkbox multi-nilai: true bila tidak ada nilai yang sama
-        const current = asArray.map(v => v.trim().toLowerCase());
-        return !current.includes(expectedStr.trim().toLowerCase());
+    // Cari heading section terdekat di atas field ini untuk mewarisi kondisinya
+    const idx = form.fields.findIndex(x => String(x.id) === String(field.id));
+    let inherited = null;
+    if (idx > 0) {
+      for (let i = idx - 1; i >= 0; i--) {
+        const f = form.fields[i];
+        if (f.field_type === 'heading' || f.field_type === 'paragraph') {
+          inherited = f;
+          break;
+        }
       }
-      case 'includes': return contains;
-      case 'not_includes': return !contains;
-      case 'equals':
-      default: return matches;
     }
+
+    return check(field, inherited);
   };
 
   /** Field terlihat yang punya jawaban -> dipakai untuk validasi required & payload submit */

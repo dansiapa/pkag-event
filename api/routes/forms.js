@@ -82,11 +82,27 @@ router.post('/:slug/submit', sanitizeAll, async (req, res) => {
     
     // Resolusi logika kondisional: field yang tersembunyi tidak boleh divalidasi required
     // maupun disimpan, karena di sisi klien field tersebut tidak dirender.
+    // Pertanyaan yang berada di dalam section bersyarat mewarisi syarat dari heading
+    // section terdekat di atasnya (mendukung data lama yang belum menyimpan warisan).
     const isFieldVisible = (field) => {
-      const condId = field.condition_field_id;
+      const idx = fields.findIndex(f => String(f.id) === String(field.id));
+      let inherited = null;
+      for (let i = idx - 1; i >= 0; i--) {
+        const f = fields[i];
+        if (f.field_type === 'heading' || f.field_type === 'paragraph') { inherited = f; break; }
+      }
+
+      const condId = (field.condition_field_id === null || field.condition_field_id === undefined || field.condition_field_id === '')
+        ? (inherited ? inherited.condition_field_id : null)
+        : field.condition_field_id;
       if (condId === null || condId === undefined || condId === '') return true;
-      const expected = field.condition_value;
+
+      const expected = (field.condition_value === null || field.condition_value === undefined || field.condition_value === '')
+        ? (inherited ? inherited.condition_value : '')
+        : field.condition_value;
       if (expected === null || expected === undefined || expected === '') return true;
+
+      const operator = field.condition_operator || (inherited ? inherited.condition_operator : null) || 'equals';
 
       let source = fields.find(f => String(f.id) === String(condId));
       if (!source) source = fields[Number(condId)];
@@ -99,7 +115,7 @@ router.post('/:slug/submit', sanitizeAll, async (req, res) => {
       const exp = String(expected).trim().toLowerCase();
       const norm = asArray.map(v => v.trim().toLowerCase());
 
-      switch (field.condition_operator || 'equals') {
+      switch (operator) {
         case 'not_equals': return !norm.includes(exp);
         case 'includes': return norm.some(v => v.includes(exp));
         case 'not_includes': return !norm.some(v => v.includes(exp));
