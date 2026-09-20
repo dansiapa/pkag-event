@@ -17,7 +17,11 @@ uploads/*
 !uploads/.gitkeep
 
 # Build
+# CATATAN: frontend/dist SENGAJA di-commit karena vercel.json menyajikan
+# frontend dari frontend/dist/** (bukan build ulang dari source).
+# Jangan tambahkan 'frontend/dist' ke sini.
 dist/
+!frontend/dist/
 build/
 
 # Logs
