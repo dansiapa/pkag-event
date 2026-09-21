@@ -85,6 +85,16 @@ router.get('/admin/:id', authenticateToken, requireAdmin, async (req, res) => {
   }
 });
 
+// Bangun statement INSERT satu field (untuk batch simpan form)
+const fieldInsertStmt = (formId, f, i) => ({
+  sql: `INSERT INTO form_fields (form_id, field_type, label_id, label_en, placeholder_id, placeholder_en, options, is_required, display_order, condition_field_id, condition_operator, condition_value, validation_rules)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  args: [formId, f.field_type, f.label_id, f.label_en || f.label_id, f.placeholder_id || null, f.placeholder_en || null,
+    f.options ? JSON.stringify(f.options) : null, f.is_required ? 1 : 0, i,
+    null, null, null,
+    f.field_type === 'file' ? JSON.stringify({ allowed: ['image', 'video', 'both'].includes(f.file_allowed) ? f.file_allowed : 'both', max_size_mb: Math.min(Math.max(parseInt(f.max_size_mb) || 20, 1), 30) }) : null],
+});
+
 // POST /api/forms - Admin: Create form
 router.post('/', authenticateToken, requireAdmin, sanitizeAll, async (req, res) => {
   try {
@@ -92,39 +102,30 @@ router.post('/', authenticateToken, requireAdmin, sanitizeAll, async (req, res) 
     if (!title_id) return res.status(400).json({ success: false, message: 'Title is required' });
     
     const slug = generateSlug(title_id);
-    const result = await db.prepare(`
-      INSERT INTO forms (slug, title_id, title_en, description_id, description_en, success_message_id, success_message_en, is_public, allow_multiple, start_date, end_date, created_by)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(slug, title_id, title_en || title_id, description_id || null, description_en || description_id || null,
-      success_message_id || 'Terima kasih!', success_message_en || success_message_id || 'Thank you!',
-      is_public !== false ? 1 : 0, allow_multiple ? 1 : 0, start_date || null, end_date || null, req.user.id);
+    const [formRes] = await db.batch([
+      { sql: `INSERT INTO forms (slug, title_id, title_en, description_id, description_en, success_message_id, success_message_en, is_public, allow_multiple, start_date, end_date, created_by)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        args: [slug, title_id, title_en || title_id, description_id || null, description_en || description_id || null,
+          success_message_id || 'Terima kasih!', success_message_en || success_message_id || 'Thank you!',
+          is_public !== false ? 1 : 0, allow_multiple ? 1 : 0, start_date || null, end_date || null, req.user.id] },
+    ]);
+    const formId = formRes.lastInsertRowid;
     
-    const formId = result.lastInsertRowid;
-    
-    if (fields && Array.isArray(fields)) {
-      // Pass 1: insert semua field, simpan id asli tiap field (index -> id)
-      const insertedIds = [];
-      for (let i = 0; i < fields.length; i++) {
-        const f = fields[i];
-        const ins = await db.prepare(`
-          INSERT INTO form_fields (form_id, field_type, label_id, label_en, placeholder_id, placeholder_en, options, is_required, display_order, condition_field_id, condition_operator, condition_value, validation_rules)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `).run(formId, f.field_type, f.label_id, f.label_en || f.label_id, f.placeholder_id || null, f.placeholder_en || null,
-          f.options ? JSON.stringify(f.options) : null, f.is_required ? 1 : 0, i,
-          null, null, null,
-          f.field_type === 'file' ? JSON.stringify({ allowed: ['image', 'video', 'both'].includes(f.file_allowed) ? f.file_allowed : 'both', max_size_mb: Math.min(Math.max(parseInt(f.max_size_mb) || 20, 1), 30) }) : null);
-        insertedIds.push(Number(ins.lastInsertRowid));
-      }
-
-      // Pass 2: resolve kondisi (dikirim sebagai index field sumber) menjadi id field asli
-      for (let i = 0; i < fields.length; i++) {
-        const f = fields[i];
+    if (fields && Array.isArray(fields) && fields.length) {
+      // Batch 1: insert semua field sekaligus
+      const results = await db.batch(fields.map((f, i) => fieldInsertStmt(formId, f, i)));
+      const insertedIds = results.map(r => r.lastInsertRowid);
+      
+      // Batch 2: resolve kondisi (index field sumber -> id asli) sekaligus
+      const updateStmts = [];
+      fields.forEach((f, i) => {
         const cond = resolveCondition(f, i, insertedIds);
-        if (!cond) continue;
-        await db.prepare(`
-          UPDATE form_fields SET condition_field_id = ?, condition_operator = ?, condition_value = ? WHERE id = ?
-        `).run(cond.fieldId, cond.operator, cond.value, insertedIds[i]);
-      }
+        if (cond) updateStmts.push({
+          sql: 'UPDATE form_fields SET condition_field_id = ?, condition_operator = ?, condition_value = ? WHERE id = ?',
+          args: [cond.fieldId, cond.operator, cond.value, insertedIds[i]],
+        });
+      });
+      if (updateStmts.length) await db.batch(updateStmts);
     }
     
     res.status(201).json({ success: true, message: 'Form created', data: { id: formId, slug } });
@@ -150,31 +151,24 @@ router.put('/:id', authenticateToken, requireAdmin, sanitizeAll, async (req, res
       is_active ?? existing.is_active, is_public ?? existing.is_public, allow_multiple ?? existing.allow_multiple,
       start_date ?? existing.start_date, end_date ?? existing.end_date, id);
     
-    if (fields && Array.isArray(fields)) {
-      await db.prepare('DELETE FROM form_fields WHERE form_id = ?').run(id);
-      // Pass 1: insert semua field, simpan id asli tiap field (index -> id)
-      const insertedIds = [];
-      for (let i = 0; i < fields.length; i++) {
-        const f = fields[i];
-        const ins = await db.prepare(`
-          INSERT INTO form_fields (form_id, field_type, label_id, label_en, placeholder_id, placeholder_en, options, is_required, display_order, condition_field_id, condition_operator, condition_value, validation_rules)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `).run(id, f.field_type, f.label_id, f.label_en || f.label_id, f.placeholder_id || null, f.placeholder_en || null,
-          f.options ? JSON.stringify(f.options) : null, f.is_required ? 1 : 0, i,
-          null, null, null,
-          f.field_type === 'file' ? JSON.stringify({ allowed: ['image', 'video', 'both'].includes(f.file_allowed) ? f.file_allowed : 'both', max_size_mb: Math.min(Math.max(parseInt(f.max_size_mb) || 20, 1), 30) }) : null);
-        insertedIds.push(Number(ins.lastInsertRowid));
-      }
-
-      // Pass 2: resolve kondisi (index field sumber) menjadi id field asli
-      for (let i = 0; i < fields.length; i++) {
-        const f = fields[i];
+    if (fields && Array.isArray(fields) && fields.length) {
+      // Batch 1: hapus field lama + insert semua field baru sekaligus
+      const results = await db.batch([
+        { sql: 'DELETE FROM form_fields WHERE form_id = ?', args: [id] },
+        ...fields.map((f, i) => fieldInsertStmt(id, f, i)),
+      ]);
+      const insertedIds = results.slice(1).map(r => r.lastInsertRowid);
+      
+      // Batch 2: resolve kondisi (index field sumber -> id asli) sekaligus
+      const updateStmts = [];
+      fields.forEach((f, i) => {
         const cond = resolveCondition(f, i, insertedIds);
-        if (!cond) continue;
-        await db.prepare(`
-          UPDATE form_fields SET condition_field_id = ?, condition_operator = ?, condition_value = ? WHERE id = ?
-        `).run(cond.fieldId, cond.operator, cond.value, insertedIds[i]);
-      }
+        if (cond) updateStmts.push({
+          sql: 'UPDATE form_fields SET condition_field_id = ?, condition_operator = ?, condition_value = ? WHERE id = ?',
+          args: [cond.fieldId, cond.operator, cond.value, insertedIds[i]],
+        });
+      });
+      if (updateStmts.length) await db.batch(updateStmts);
     }
     res.json({ success: true, message: 'Form updated' });
   } catch (err) {

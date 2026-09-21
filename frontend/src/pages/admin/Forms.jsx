@@ -523,31 +523,44 @@ function ResponsesModal({ show, onClose, title, responses }) {
       r.respondent_name,
       r.respondent_email,
       new Date(r.submitted_at).toLocaleString(),
-      ...fields.map(f => r.answers?.[f.id])
+      ...fields.map(f => [
+        r.answers?.[f.id],
+        r.answer_files?.[f.id]?.name,
+        r.answer_files?.[f.id]?.view_link,
+      ]).flat()
     ];
     return values.some(v => String(v || '').toLowerCase().includes(q));
   });
   
+  // Escape nilai untuk CSV (koma, kutip, newline)
+  const csvCell = (val) => {
+    const s = String(val ?? '');
+    return (s.includes(',') || s.includes('"') || s.includes('\n')) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const isFileField = (f) => f.field_type === 'file';
+  
   const exportCSV = () => {
     if (filtered.length === 0) return;
     
-    // Headers
-    const headers = ['No', ...fields.map(f => f.label_id), 'Email', 'Nama', 'Submitted'];
+    // Headers — field upload menghasilkan 2 kolom: Nama File + Link Drive
+    const headers = ['No',
+      ...fields.map(f => isFileField(f)
+        ? [`${f.label_id} (Nama File)`, `${f.label_id} (Link Google Drive)`]
+        : f.label_id).flat(),
+      'Email', 'Nama', 'Submitted'];
     
     // Rows
     const rows = filtered.map((r, i) => {
       const row = [
         i + 1,
         ...fields.map(f => {
-          // Field upload: export nama file (metadata ada di answer_files)
-          const af = r.answer_files?.[f.id];
-          const val = af ? (af.name || af.drive_file_id || '') : (r.answers?.[f.id] || '');
-          // Escape quotes and wrap in quotes if contains comma
-          if (typeof val === 'string' && (val.includes(',') || val.includes('"') || val.includes('\n'))) {
-            return `"${val.replace(/"/g, '""')}"`;
+          // Field upload: keluarkan nama file + link Google Drive
+          if (isFileField(f)) {
+            const af = r.answer_files?.[f.id];
+            return [csvCell(af?.name || af?.drive_file_id || ''), csvCell(af?.view_link || '')];
           }
-          return val;
-        }),
+          return [csvCell(r.answers?.[f.id] || '')];
+        }).flat(),
         r.respondent_email || '-',
         r.respondent_name || '-',
         new Date(r.submitted_at).toLocaleString()
@@ -617,11 +630,16 @@ function ResponsesModal({ show, onClose, title, responses }) {
                   <td className="px-4 py-3 font-medium whitespace-nowrap">{r.respondent_name || '-'}</td>
                   <td className="px-4 py-3 whitespace-nowrap">{r.respondent_email || '-'}</td>
                   {fields.map(f => (
-                    <td key={f.id} className="px-4 py-3 max-w-xs truncate">
+                    <td key={f.id} className="px-4 py-3 max-w-xs">
                       {r.answer_files?.[f.id] ? (
-                        <a href={r.answer_files[f.id].view_link} target="_blank" rel="noreferrer" className="text-blue-600 underline break-all">
-                          📎 {r.answer_files[f.id].name}
-                        </a>
+                        <div className="space-y-0.5">
+                          <a href={r.answer_files[f.id].view_link} target="_blank" rel="noreferrer" className="text-blue-600 underline font-medium block break-all">
+                            📎 {r.answer_files[f.id].name}
+                          </a>
+                          <a href={r.answer_files[f.id].view_link} target="_blank" rel="noreferrer" className="text-gray-400 text-xs break-all block">
+                            {r.answer_files[f.id].view_link}
+                          </a>
+                        </div>
                       ) : (r.answers?.[f.id] || '-')}
                     </td>
                   ))}

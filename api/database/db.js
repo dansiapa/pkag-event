@@ -42,6 +42,19 @@ const dbWrapper = {
   },
   execute: async (sql, params = []) => {
     return await client.execute({ sql, args: params });
+  },
+  // Batch: kirim banyak statement dalam SATU round-trip (transaksi).
+  // Dipakai simpan form agar puluhan field tidak dikirim satu-per-satu
+  // (penyebab utama "sering gagal saving" karena timeout serverless).
+  batch: async (statements) => {
+    if (!statements || !statements.length) return [];
+    try {
+      const results = await client.batch(statements, 'write');
+      return results.map(r => ({ lastInsertRowid: Number(r.lastInsertRowid) || 0, changes: r.rowsAffected }));
+    } catch (e) {
+      console.error('SQL batch error:', e.message);
+      throw e;
+    }
   }
 };
 
