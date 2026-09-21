@@ -106,10 +106,15 @@ export default function AdminUsers() {
     <div className="animate-in">
       <div className="flex items-center justify-between mb-6">
         <h1 className="text-2xl font-bold">Pengguna</h1>
-        <Button onClick={() => { setEditing(null); setForm({ username: '', password: '', full_name: '', email: '', role: 'officer' }); setShowModal(true); }}>
+        <Button onClick={() => { setEditing(null); setForm({ username: '', password: '', full_name: '', email: '', role: 'officer', multi_login: false, is_active: true }); setShowModal(true); }}>
           <PlusIcon className="w-4 h-4 mr-2" />Tambah
         </Button>
       </div>
+
+      {/* Penanda versi — untuk memastikan browser memuat bundle terbaru */}
+      <p className="text-xs text-gray-400 mb-3">
+        v2 · multi-login · {users.length} pengguna
+      </p>
 
       <div className="grid gap-3">
         {users.map((user) => {
