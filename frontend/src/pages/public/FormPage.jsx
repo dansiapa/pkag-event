@@ -4,7 +4,6 @@ import { CheckCircleIcon, AlertCircleIcon } from '../../components/icons';
 import { Card, Button, Input, Loading, toast } from '../../components/ui';
 import { useLanguageStore } from '../../hooks/useLanguage';
 import api from '../../utils/api';
-import { compressImage } from '../../utils/imageCompressor';
 
 export default function FormPage() {
   const { slug } = useParams();
@@ -21,6 +20,8 @@ export default function FormPage() {
   const [pendingFiles, setPendingFiles] = useState({});
   // Progres upload per field (0-100)
   const [uploadProgress, setUploadProgress] = useState({});
+  // Status "sedang mengompres" per field (agar UI tidak terasa mati)
+  const [compressing, setCompressing] = useState({});
 
   useEffect(() => {
     api.get(`/forms/${slug}`)
@@ -37,43 +38,99 @@ export default function FormPage() {
 
   const updateAnswer = (fieldId, value) => setAnswers(prev => ({ ...prev, [fieldId]: value }));
 
-  const handlePickFile = async (field, file) => {
-    // Validasi cepat di sisi klien (tipe & ukuran), final tetap divalidasi backend
-    const rules = field.validation_rules || {};
-    const allowed = rules.allowed || 'both';
-    const isImage = file.type.startsWith('image/');
-    const isVideo = file.type.startsWith('video/');
-    const okMime = allowed === 'image' ? isImage : allowed === 'video' ? isVideo : (isImage || isVideo);
-    if (!okMime) {
-      toast.error(t('File harus berupa ' + (allowed === 'image' ? 'foto' : allowed === 'video' ? 'video' : 'foto/video'),
-        'File must be ' + (allowed === 'image' ? 'an image' : allowed === 'video' ? 'a video' : 'an image or video')));
-      return;
-    }
-    const maxMb = rules.max_size_mb || 20;
-
-    // Foto > 1MB dikompres dulu (pola sama dengan fitur Galeri):
-    // resize ke maks 1920x1080 + kualitas menurun bertahap sampai <= 4MB
-    let fileToUpload = file;
-    if (isImage && file.size > 1024 * 1024) {
+  /**
+   * Kompres foto HEMAT MEMORI (varian lokal dengan pola yang sama seperti Galeri):
+   * - TIDAK memakai readAsDataURL (string 1,3x ukuran file — rawan OOM/tab putih di HP)
+   * - Memakai object URL + createImageBitmap (fallback <img>)
+   * - Resize maks 1600px, kualitas menurun bertahap sampai <= 4MB
+   */
+  const compressForForm = (file) => new Promise((resolve, reject) => {
+    (async () => {
+      let source = null;
+      let objectUrl = null;
       try {
-        const compressedBlob = await compressImage(file, {
-          maxWidth: 1920,
-          maxHeight: 1080,
-          quality: 0.85,
-          maxSizeMB: 4,
-        });
-        fileToUpload = new File([compressedBlob], file.name, { type: compressedBlob.type || 'image/jpeg' });
-      } catch {
-        // Gagal kompres: lanjut dengan file asli (validasi ukuran backend tetap jalan)
-        fileToUpload = file;
+        if (typeof createImageBitmap === 'function') {
+          source = await createImageBitmap(file);
+        } else {
+          objectUrl = URL.createObjectURL(file);
+          source = await new Promise((res, rej) => {
+            const img = new Image();
+            img.onload = () => res(img);
+            img.onerror = () => rej(new Error('Gagal membaca gambar'));
+            img.src = objectUrl;
+          });
+        }
+        let width = source.width;
+        let height = source.height;
+        const maxWidth = 1600;
+        const maxHeight = 1600;
+        if (width > maxWidth) { height = Math.round((height * maxWidth) / width); width = maxWidth; }
+        if (height > maxHeight) { width = Math.round((width * maxHeight) / height); height = maxHeight; }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        canvas.getContext('2d').drawImage(source, 0, 0, width, height);
+        if (source.close) source.close();
+        const toBlob = (q) => new Promise((res, rej) => canvas.toBlob(
+          (b) => (b ? res(b) : rej(new Error('Gagal mengompres'))),
+          file.type === 'image/png' ? 'image/png' : 'image/jpeg',
+          q
+        ));
+        let quality = 0.8;
+        let blob = await toBlob(quality);
+        while (blob.size > 4 * 1024 * 1024 && quality > 0.35) {
+          quality -= 0.1;
+          blob = await toBlob(quality);
+        }
+        resolve(blob);
+      } catch (err) {
+        reject(err);
+      } finally {
+        if (objectUrl) URL.revokeObjectURL(objectUrl);
       }
-    }
+    })();
+  });
 
-    if (fileToUpload.size > maxMb * 1024 * 1024) {
-      toast.error(t(`Ukuran file maksimal ${maxMb}MB`, `Maximum file size is ${maxMb}MB`));
-      return;
+  const handlePickFile = async (field, file) => {
+    try {
+      // Validasi cepat di sisi klien (tipe & ukuran), final tetap divalidasi backend
+      const rules = field.validation_rules || {};
+      const allowed = rules.allowed || 'both';
+      const isImage = file.type.startsWith('image/');
+      const isVideo = file.type.startsWith('video/');
+      const okMime = allowed === 'image' ? isImage : allowed === 'video' ? isVideo : (isImage || isVideo);
+      if (!okMime) {
+        toast.error(t('File harus berupa ' + (allowed === 'image' ? 'foto' : allowed === 'video' ? 'video' : 'foto/video'),
+          'File must be ' + (allowed === 'image' ? 'an image' : allowed === 'video' ? 'a video' : 'an image or video')));
+        return;
+      }
+      const maxMb = rules.max_size_mb || 20;
+
+      // Foto > 1MB dikompres dulu (pola sama dengan fitur Galeri)
+      let fileToUpload = file;
+      if (isImage && file.size > 1024 * 1024) {
+        setCompressing(prev => ({ ...prev, [field.id]: true }));
+        try {
+          const compressedBlob = await compressForForm(file);
+          fileToUpload = new File([compressedBlob], file.name, { type: compressedBlob.type || 'image/jpeg' });
+        } catch {
+          // Gagal kompres: lanjut dengan file asli (validasi ukuran backend tetap jalan)
+          fileToUpload = file;
+        } finally {
+          setCompressing(prev => ({ ...prev, [field.id]: false }));
+        }
+      }
+
+      if (fileToUpload.size > maxMb * 1024 * 1024) {
+        toast.error(t(`Ukuran file maksimal ${maxMb}MB`, `Maximum file size is ${maxMb}MB`));
+        return;
+      }
+      setPendingFiles(prev => ({ ...prev, [field.id]: fileToUpload }));
+    } catch (err) {
+      // Apa pun yang salah, JANGAN biarkan halaman mati — tampilkan pesan saja
+      setCompressing(prev => ({ ...prev, [field.id]: false }));
+      toast.error(t('Gagal memproses file, coba file lain', 'Failed to process file, try another one'));
     }
-    setPendingFiles(prev => ({ ...prev, [field.id]: fileToUpload }));
   };
 
   const handleRemoveFile = (fieldId) => setPendingFiles(prev => {
@@ -248,6 +305,7 @@ export default function FormPage() {
                 onPickFile={(file) => handlePickFile(field, file)}
                 onRemoveFile={() => handleRemoveFile(field.id)}
                 uploadingProgress={uploadProgress[field.id]}
+                compressing={!!compressing[field.id]}
               />
             ))}
             <Button type="submit" className="w-full" loading={submitting}>{t('Kirim', 'Submit')}</Button>
@@ -280,7 +338,7 @@ export function uploadFormFile({ slug, field, file, onProgress }) {
     return r.data.data;
   };
 
-  const putToBridge = (uploadUrl, ticket) => new Promise((resolve, reject) => {
+  const putToBridge = (uploadUrl, ticket, withProgress = true) => new Promise((resolve, reject) => {
     const toBase64 = (f) => new Promise((res, rej) => {
       const reader = new FileReader();
       reader.onload = () => res(String(reader.result).split(',')[1] || '');
@@ -290,14 +348,19 @@ export function uploadFormFile({ slug, field, file, onProgress }) {
 
     const xhr = new XMLHttpRequest();
     xhr.open('POST', uploadUrl);
-    xhr.upload.onprogress = (e) => {
-      if (e.lengthComputable && onProgress) onProgress(Math.round((e.loaded / e.total) * 90));
-    };
-    xhr.onload = async () => {
+    // CATATAN: listener upload progress memicu CORS preflight di beberapa
+    // browser. Bila Apps Script menolak preflight itu, di run() ada fallback
+    // yang mengulang TANPA listener (request sederhana, tanpa preflight).
+    if (withProgress) {
+      xhr.upload.onprogress = (e) => {
+        if (e.lengthComputable && onProgress) onProgress(Math.round((e.loaded / e.total) * 90));
+      };
+    }
+    xhr.onload = () => {
       try {
         const ct = xhr.getResponseHeader('Content-Type') || '';
         const bodyText = ct.includes('json') ? xhr.responseText
-          : String(xhr.responseText).replace(/^[\s\S]*?(?=\{)/, ''); // buang padding JSONP
+          : String(xhr.responseText).replace(/^[\s\S]*?(?=\{)/, ''); // buang padding HTML/JSONP
         const data = JSON.parse(bodyText);
         if (!data.ok) return reject(new Error(data.error || 'Upload ke Drive gagal'));
         resolve(data);
@@ -333,7 +396,14 @@ export function uploadFormFile({ slug, field, file, onProgress }) {
     if (onProgress) onProgress(2);
     const initd = await init();
     if (onProgress) onProgress(8);
-    const uploaded = await putToBridge(initd.upload_url, initd.ticket);
+    let uploaded;
+    try {
+      uploaded = await putToBridge(initd.upload_url, initd.ticket, true);
+    } catch (errProgress) {
+      // Fallback: tanpa listener progress (tanpa CORS preflight)
+      if (onProgress) onProgress(30);
+      uploaded = await putToBridge(initd.upload_url, initd.ticket, false);
+    }
     if (onProgress) onProgress(96);
     const meta = await complete(uploaded);
     if (onProgress) onProgress(100);
@@ -341,7 +411,7 @@ export function uploadFormFile({ slug, field, file, onProgress }) {
   };
 }
 
-function FieldRenderer({ field, value, onChange, onCheckbox, t, uploadingProgress, pendingFile, onPickFile, slug }) {
+function FieldRenderer({ field, value, onChange, onCheckbox, t, uploadingProgress, pendingFile, onPickFile, onRemoveFile, compressing }) {
   const label = t(field.label_id, field.label_en) + (field.is_required ? ' *' : '');
   const ph = t(field.placeholder_id, field.placeholder_en) || '';
   
@@ -390,6 +460,11 @@ function FieldRenderer({ field, value, onChange, onCheckbox, t, uploadingProgres
               {t(`Mengunggah ke Drive... ${progress}%`, `Uploading to Drive... ${progress}%`)}
             </p>
           </div>
+        )}
+        {compressing && (
+          <p className="text-xs text-gray-500 mt-1 animate-pulse">
+            {t('Mengompres foto...', 'Compressing photo...')}
+          </p>
         )}
       </div>
     );
