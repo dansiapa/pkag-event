@@ -4,35 +4,37 @@
  * ============================================================
  *  (untuk Gmail pribadi — file menjadi milik akun Anda sendiri)
  *
- *  CARA SETUP (sekali saja, ±5 menit):
+ *  CARA SETUP (sekali saja, ±3 menit — konfigurasi SUDAH hardcoded):
  *  1. Buka https://script.google.com -> "New project"
  *  2. Ganti nama project, mis. "PKAG Upload Bridge"
  *  3. Hapus isi Code.gs, tempel SELURUH file ini
- *  4. Klik ikon Gerigi (Project Settings) -> centang "Show appsscript.json
- *     manifest file in editor" (opsional), lalu buka "Project Settings"
- *     -> scroll ke "Script Properties" -> "Add Script Property":
- *        - ROOT_FOLDER_ID = <ID folder Google Drive tujuan>
- *          (dari URL: drive.google.com/drive/folders/<ID>)
- *        - UPLOAD_SECRET  = <secret dari admin/backend, lihat api/.env>
- *  5. Klik "Deploy" -> "New deployment" -> pilih jenis "Web app":
- *        - Description : bebas
+ *     (folder tujuan & secret sudah tertulis di bawah — tidak perlu
+ *      mengisi Script Properties lagi)
+ *  4. Klik "Deploy" -> "New deployment" -> pilih jenis "Web app":
  *        - Execute as  : Me (akun Anda)
  *        - Who has access : Anyone   <- WAJIB, agar bisa dipanggil browser
- *  6. Klik "Deploy" -> izinkan akses (Authorize) -> salin "Web app URL"
- *  7. Isi URL tersebut ke env backend:  APPS_SCRIPT_UPLOAD_URL=<Web app URL>
- *     dan APPS_SCRIPT_SECRET=<nilai yang sama dengan UPLOAD_SECRET di atas>
+ *  5. Klik "Deploy" -> izinkan akses (Authorize) -> salin "Web app URL"
+ *  6. Isi URL tersebut ke backend: env APPS_SCRIPT_UPLOAD_URL=<Web app URL>
+ *     (atau minta di-hardcode ke api/config.js)
  *
  *  CATATAN:
- *  - Root folder TIDAK perlu di-share ke service account untuk jalur ini,
- *    tapi biarkan tetap di-share (dipakai backend untuk verifikasi file).
- *  - Maksimum ukuran file ±30MB (karena dikirim base64 lewat POST).
+ *  - Maksimum ukuran file ±30MB (dikirim base64 lewat POST).
  *  - Sub-folder dibuat otomatis per nama pertanyaan (kolom) form.
+ *  - Verifikasi ulang oleh backend (via service account) bersifat opsional;
+ *    script ini sendiri sudah memvalidasi tiket HMAC + ukuran file.
  * ============================================================
  */
 
-// Konfigurasi dibaca dari Script Properties (Project Settings)
-const ROOT_FOLDER_ID = PropertiesService.getScriptProperties().getProperty('ROOT_FOLDER_ID');
-const UPLOAD_SECRET = PropertiesService.getScriptProperties().getProperty('UPLOAD_SECRET');
+// ==== KONFIGURASI (SUDAH HARDCODE — tidak perlu isi Script Properties) ====
+// Folder tujuan: "Talent Natal Astra 2026"
+const DEFAULT_ROOT_FOLDER_ID = '1dMFMLRMvgY8vrjMZGAjTMa18PrODNOrn';
+// Secret tiket upload — HARUS sama dengan APPS_SCRIPT_SECRET di backend
+const DEFAULT_UPLOAD_SECRET = '6e3af8f03fef176872eb9c2562ba7a5c0ad605ee5814db6a1e03c01f4190fe00';
+
+// (Opsional) bila suatu saat ingin ubah tanpa edit kode, isi Script Properties
+const _props = PropertiesService.getScriptProperties();
+const ROOT_FOLDER_ID = _props.getProperty('ROOT_FOLDER_ID') || DEFAULT_ROOT_FOLDER_ID;
+const UPLOAD_SECRET = _props.getProperty('UPLOAD_SECRET') || DEFAULT_UPLOAD_SECRET;
 
 /** Cek status: buka URL web app di browser -> harus tampil JSON ok:true */
 function doGet() {

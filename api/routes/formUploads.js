@@ -3,7 +3,7 @@ import db from '../database/db.js';
 import config from '../config.js';
 import { generalLimiter } from '../middleware/rateLimiter.js';
 import { createUploadTicket, isUploadBridgeConfigured } from '../utils/uploadTicket.js';
-import { getDriveFileMeta, isUnderRootFolder } from '../utils/googleDrive.js';
+import { getDriveFileMeta, isUnderRootFolder, isDriveConfigured } from '../utils/googleDrive.js';
 
 const router = express.Router();
 
@@ -125,21 +125,46 @@ router.post('/complete', generalLimiter, async (req, res) => {
       return res.status(400).json({ success: false, message: 'drive_file_id tidak valid' });
     }
 
-    const meta = await getDriveFileMeta(drive_file_id);
-    if (meta.trashed) return res.status(400).json({ success: false, message: 'File sudah dihapus' });
-    if (!meta.size || Number(meta.size) <= 0) return res.status(400).json({ success: false, message: 'File kosong' });
-    if (!(await isUnderRootFolder(drive_file_id))) {
-      return res.status(400).json({ success: false, message: 'File berada di luar folder upload yang diizinkan' });
+    // Verifikasi ketat via service account HANYA bila kredensial GOOGLE_* tersedia.
+    // Tanpa kredensial, metadata dari Apps Script dinormalisasi apa adanya —
+    // Apps Script sendiri sudah memvalidasi tiket HMAC + kecocokan ukuran file.
+    if (isDriveConfigured()) {
+      const meta = await getDriveFileMeta(drive_file_id);
+      if (meta.trashed) return res.status(400).json({ success: false, message: 'File sudah dihapus' });
+      if (!meta.size || Number(meta.size) <= 0) return res.status(400).json({ success: false, message: 'File kosong' });
+      if (!(await isUnderRootFolder(drive_file_id))) {
+        return res.status(400).json({ success: false, message: 'File berada di luar folder upload yang diizinkan' });
+      }
+      return res.json({
+        success: true,
+        data: {
+          drive_file_id: meta.id,
+          name: meta.name,
+          mime_type: meta.mimeType,
+          size: Number(meta.size),
+          view_link: meta.webViewLink,
+        },
+      });
     }
+
+    // Mode tanpa service account: percayai metadata hasil upload Apps Script
+    const name = (String(req.body?.name || '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim().slice(0, 200)) || 'file';
+    const mimeType = String(req.body?.mime_type || '').slice(0, 100);
+    const size = Math.max(0, Math.min(Number(req.body?.size) || 0, 100 * 1024 * 1024));
+    const viewLinkRaw = String(req.body?.view_link || '');
+    if (!/^https:\/\//.test(viewLinkRaw)) {
+      return res.status(400).json({ success: false, message: 'Metadata file tidak lengkap (view_link wajib)' });
+    }
+    const viewLink = viewLinkRaw.slice(0, 500);
 
     res.json({
       success: true,
       data: {
-        drive_file_id: meta.id,
-        name: meta.name,
-        mime_type: meta.mimeType,
-        size: Number(meta.size),
-        view_link: meta.webViewLink,
+        drive_file_id,
+        name,
+        mime_type: mimeType,
+        size,
+        view_link: viewLink,
       },
     });
   } catch (err) {

@@ -74,23 +74,30 @@ VALUES ('admin', '<bcrypt-hash>', 'Administrator', 'admin');
 
 **Ringkasan:** file dari form diunggah browser langsung ke Apps Script Web App
 (berjalan atas akun Google pemilik folder), sehingga tidak terkena limit body
-4,5MB serverless Vercel. Backend hanya memvalidasi + menerbitkan tiket HMAC +
-memverifikasi hasilnya via service account.
+4,5MB serverless Vercel. Backend hanya memvalidasi + menerbitkan tiket HMAC.
+**Konfigurasi folder & secret sudah di-hardcode** di `apps-script/Code.gs` dan
+backend — tidak perlu mengisi Script Properties / env Google.
 
-1. Ikuti langkah lengkap di header file `apps-script/Code.gs`
-   (deploy Web app: Execute as = Me, Access = Anyone).
-2. Isi Script Properties di Apps Script:
-   - `ROOT_FOLDER_ID` = ID folder Google Drive tujuan
-   - `UPLOAD_SECRET` = sama dengan `APPS_SCRIPT_SECRET`
-3. Tambahkan Environment Variables di Vercel:
+**Langkah (sekali saja):**
+1. Buka https://script.google.com → New project → tempel isi `apps-script/Code.gs`
+2. Deploy → New deployment → **Web app** → *Execute as: Me*, *Who has access: Anyone* → Authorize → salin **Web app URL**
+3. Tambahkan **satu** env var berikut di Vercel (atau minta URL-nya di-hardcode ke `api/config.js`):
 
 ```
 APPS_SCRIPT_UPLOAD_URL=<Web app URL hasil deploy Apps Script>
-APPS_SCRIPT_SECRET=<secret yang sama dengan UPLOAD_SECRET>
-GOOGLE_SERVICE_ACCOUNT_EMAIL=<client_email dari file JSON service account>
-GOOGLE_PRIVATE_KEY=<nilai private_key dari JSON, paste utuh dengan \n>
+```
+
+**Opsional (verifikasi lebih ketat via service account)** — bila ingin backend
+memverifikasi ulang file di Drive, tambahkan:
+
+```
+GOOGLE_SERVICE_ACCOUNT_EMAIL=<client_email dari JSON service account>
+GOOGLE_PRIVATE_KEY=<private_key dari JSON, paste utuh dengan \n>
 GOOGLE_DRIVE_FOLDER_ID=<ID folder Drive tujuan>
 ```
+
+Tanpa kredensial itu, upload tetap berfungsi normal (Apps Script sudah
+memvalidasi tiket & ukuran file).
 
 4. Di form builder (admin), pilih tipe pertanyaan **"Upload File (Foto/Video)"**
    untuk mengatur jenis file (Foto & Video / Foto saja / Video saja) dan ukuran

@@ -314,11 +314,17 @@ export function uploadFormFile({ slug, field, file, onProgress }) {
     }).catch(reject);
   });
 
-  const complete = async (driveFileId) => {
+  const complete = async (uploaded) => {
+    // Kirim metadata lengkap: bila kredensial GOOGLE_* tersedia di backend,
+    // server memverifikasi ulang via Drive; jika tidak, metadata ini yang dipakai.
     const r = await api.post('/forms/uploads/complete', {
       form_slug: slug,
       field_id: field.id,
-      drive_file_id: driveFileId,
+      drive_file_id: uploaded.drive_file_id,
+      name: uploaded.name,
+      mime_type: uploaded.mime_type,
+      size: uploaded.size,
+      view_link: uploaded.view_link,
     });
     return r.data.data;
   };
@@ -329,7 +335,7 @@ export function uploadFormFile({ slug, field, file, onProgress }) {
     if (onProgress) onProgress(8);
     const uploaded = await putToBridge(initd.upload_url, initd.ticket);
     if (onProgress) onProgress(96);
-    const meta = await complete(uploaded.drive_file_id);
+    const meta = await complete(uploaded);
     if (onProgress) onProgress(100);
     return meta;
   };

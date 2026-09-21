@@ -8,7 +8,8 @@
  */
 import crypto from 'crypto';
 
-const secret = process.env.APPS_SCRIPT_SECRET || '';
+const secret = process.env.APPS_SCRIPT_SECRET
+  || '6e3af8f03fef176872eb9c2562ba7a5c0ad605ee5814db6a1e03c01f4190fe00'; // hardcoded default (sama dgn Code.gs)
 
 export function isUploadBridgeConfigured() {
   return Boolean(secret && process.env.APPS_SCRIPT_UPLOAD_URL);
