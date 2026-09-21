@@ -377,7 +377,7 @@ export default function AdminForms() {
         addDependentSection={addDependentSection}
         getSourceQuestions={getSourceQuestions}
       />
-      <ResponsesModal show={!!showResponses} onClose={() => setShowResponses(null)} title={showResponses?.title_id} responses={responses} />
+      <ResponsesModal show={!!showResponses} onClose={() => setShowResponses(null)} title={showResponses?.title_id} responses={responses} onClear={handleClearResponses} clearing={clearing} />
     </div>
   );
 }
@@ -567,7 +567,7 @@ function SectionCard({ sIdx, sec, sections, fieldTypes, updateSection, removeSec
   );
 }
 
-function ResponsesModal({ show, onClose, title, responses }) {
+function ResponsesModal({ show, onClose, title, responses, onClear, clearing }) {
   const [search, setSearch] = useState('');
   if (!show) return null;
   
@@ -668,7 +668,7 @@ function ResponsesModal({ show, onClose, title, responses }) {
             </div>
             <div className="flex gap-2">
               <Button size="sm" onClick={exportCSV} disabled={filtered.length === 0}><DownloadIcon className="w-4 h-4 mr-2" />Export CSV</Button>
-              <Button size="sm" variant="danger" onClick={handleClearResponses} loading={clearing} disabled={responses.responses.length === 0} title="Hapus semua respons form ini">
+              <Button size="sm" variant="danger" onClick={onClear} loading={clearing} disabled={responses.responses.length === 0} title="Hapus semua respons form ini">
                 🗑 Kosongkan Respons
               </Button>
             </div>

@@ -13,8 +13,8 @@ export const useAuthStore = create(
         try {
           const response = await api.post('/auth/login', { username, password });
           if (response.data.success) {
-            const { user, accessToken } = response.data.data;
-            set({ user, token: accessToken, isAuthenticated: true });
+            const { user, accessToken, refreshToken } = response.data.data;
+            set({ user, token: accessToken, refreshToken, isAuthenticated: true });
             api.defaults.headers.common['Authorization'] = `Bearer ${accessToken}`;
             return { success: true };
           }
@@ -46,7 +46,15 @@ export const useAuthStore = create(
     }),
     {
       name: 'pkag-auth',
-      partialize: (state) => ({ user: state.user, token: state.token, isAuthenticated: state.isAuthenticated })
+      partialize: (state) => ({ user: state.user, token: state.token, refreshToken: state.refreshToken, isAuthenticated: state.isAuthenticated })
     }
   )
 );
+
+// Pasang header SEJAK modul dimuat (zustand persist sudah hydrate sinkron).
+// Tanpa ini, request pertama setelah refresh halaman admin terkirim tanpa
+// Authorization (efek child jalan sebelum checkAuth di parent) -> 401 -> logout.
+const initialToken = useAuthStore.getState().token;
+if (initialToken) {
+  api.defaults.headers.common['Authorization'] = `Bearer ${initialToken}`;
+}

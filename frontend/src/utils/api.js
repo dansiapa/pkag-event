@@ -36,9 +36,40 @@ const api = axios.create({
 // Response interceptor
 api.interceptors.response.use(
   (response) => response,
-  (error) => {
+  async (error) => {
+    const status = error.response?.status;
+    const original = error.config || {};
+    const isAuthEndpoint = String(original.url || '').includes('/auth/');
+
+    // Access token kedaluwarsa -> refresh SEKALI lalu ulangi request asli.
+    // (Refresh token tersimpan di 'pkag-auth' sejak login; gagal refresh
+    //  -> lanjut ke logout di bawah.)
+    if (status === 401 && !original._retry && !isAuthEndpoint) {
+      original._retry = true;
+      try {
+        let stored = null;
+        try { stored = JSON.parse(localStorage.getItem('pkag-auth') || 'null'); } catch {}
+        const refreshToken = stored?.state?.refreshToken;
+        if (refreshToken) {
+          const res = await api.post('/auth/refresh', { refreshToken });
+          const accessToken = res.data?.data?.accessToken;
+          if (accessToken) {
+            api.defaults.headers.common['Authorization'] = `Bearer ${accessToken}`;
+            if (stored?.state) {
+              stored.state.token = accessToken;
+              localStorage.setItem('pkag-auth', JSON.stringify(stored));
+            }
+            original.headers = { ...(original.headers || {}), Authorization: `Bearer ${accessToken}` };
+            return api(original);
+          }
+        }
+      } catch (refreshErr) {
+        // refresh gagal -> jatuh ke logout di bawah
+      }
+    }
+
     // Only redirect on 401 if on admin pages and not already on login
-    if (error.response?.status === 401) {
+    if (status === 401) {
       const isAdminPage = window.location.pathname.startsWith('/admin');
       const isLoginPage = window.location.pathname === '/admin/login';
       
