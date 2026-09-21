@@ -213,13 +213,17 @@ export default function FormPage() {
 
   const isVisible = (field) => visibleFields.some(f => String(f.id) === String(field.id));
 
-  // Nama responden untuk prefix nama file di Drive: dari field teks/email
-  // pertama yang labelnya mengandung kata "nama" (mis. "Nama Lengkap")
+  // Nama responden untuk prefix nama file di Drive.
+  // Prioritas: (1) field teks/email pertama yang labelnya memuat "nama",
+  //            (2) fallback: KOLOM PERTAMA form yang bisa dijawab (sesuai permintaan).
   const findRespondentName = () => {
-    const f = visibleFields.find(f => ['text', 'email'].includes(f.field_type) &&
+    const answerable = visibleFields.filter(f => ANSWERABLE_TYPES.includes(f.field_type));
+    const byLabel = answerable.find(f => ['text', 'email'].includes(f.field_type) &&
       /nama/i.test(`${f.label_id || ''} ${f.label_en || ''}`));
-    const v = f ? answers[f.id] : null;
-    return (typeof v === 'string' ? v.trim().slice(0, 60) : '') || '';
+    const pick = byLabel || answerable[0];
+    const v = pick ? answers[pick.id] : null;
+    const text = Array.isArray(v) ? v.join('-') : v;
+    return (typeof text === 'string' ? text.trim().slice(0, 60).replace(/\s+/g, '_') : '') || '';
   };
 
   const handleSubmit = async (e) => {
@@ -249,7 +253,8 @@ export default function FormPage() {
         const run = uploadFormFile({
           slug,
           field: f,
-          file,
+          // Prefix nama file = jawaban KOLOM PERTAMA form (nama responden
+          // otomatis ikut tercantum di nama file Drive)
           respondentName: findRespondentName(),
           onProgress: (p) => setUploadProgress(prev => ({ ...prev, [f.id]: p })),
         });
@@ -336,15 +341,22 @@ export default function FormPage() {
  *   3. Verifikasi via backend                      -> POST /forms/uploads/complete
  *   4. Metadata file dikirim sebagai jawaban field
  */
+
+// Tipe field yang bisa dijawab responden (dipakai mencari kolom pertama untuk prefix nama file)
+const ANSWERABLE_TYPES = ['text', 'textarea', 'email', 'number', 'date', 'select', 'radio', 'checkbox', 'rating', 'file'];
 export function uploadFormFile({ slug, field, file, respondentName, onProgress }) {
   const init = async () => {
+    // Prefix nama responden = jawaban kolom pertama form.
+    // Prefix dipasang DI SINI (backend) agar nama file di Drive sudah benar
+    // sejak awal, dan file besar tidak perlu dikirim ulang.
+    const prefix = String(respondentName || '').replace(/\s+/g, '_').slice(0, 60);
+    const finalName = prefix ? `${prefix}_${file.name}` : file.name;
     const r = await api.post('/forms/uploads/init', {
       form_slug: slug,
       field_id: field.id,
-      file_name: file.name,
+      file_name: finalName,
       mime_type: file.type || 'application/octet-stream',
       size_bytes: file.size,
-      respondent_name: respondentName || '',
     });
     return r.data.data;
   };
@@ -403,20 +415,47 @@ export function uploadFormFile({ slug, field, file, respondentName, onProgress }
     return r.data.data;
   };
 
+  // Utilitas retry: coba beberapa kali dengan jeda bertambah (koneksi HP sering tidak stabil)
+  const attempt = async (fn, tries, onRetry) => {
+    let lastErr;
+    for (let i = 0; i < tries; i++) {
+      try {
+        return await fn();
+      } catch (err) {
+        lastErr = err;
+        if (onRetry) onRetry(i + 1);
+        if (i < tries - 1) await new Promise(r => setTimeout(r, 1500 * (i + 1)));
+      }
+    }
+    throw lastErr;
+  };
+
   return async () => {
     if (onProgress) onProgress(2);
-    const initd = await init();
+    // 1. Tiket: retry sampai 3x
+    const initd = await attempt(() => init(), 3, (n) => { if (onProgress) onProgress(2 + n * 2); });
     if (onProgress) onProgress(8);
+
+    // 2. Unggah ke Drive: coba 3x DENGAN progress, lalu 1x TANPA listener
+    //    progress (beberapa browser menolak CORS preflight saat listener dipasang).
+    const uploadOnce = (withProgress) => putToBridge(initd.upload_url, initd.ticket, withProgress);
     let uploaded;
     try {
-      uploaded = await putToBridge(initd.upload_url, initd.ticket, true);
-    } catch (errProgress) {
-      // Fallback: tanpa listener progress (tanpa CORS preflight)
-      if (onProgress) onProgress(30);
-      uploaded = await putToBridge(initd.upload_url, initd.ticket, false);
+      uploaded = await attempt(() => uploadOnce(true), 3, (n) => { if (onProgress) onProgress(8 + n * 4); });
+    } catch (e1) {
+      if (onProgress) onProgress(40);
+      try {
+        uploaded = await uploadOnce(false);
+      } catch (e2) {
+        // Gagal total: mintakan tiket BARU (tiket lama mungkin kedaluwarsa) lalu ulangi sekali
+        const retryInit = await init();
+        uploaded = await putToBridge(retryInit.upload_url, retryInit.ticket, false);
+      }
     }
     if (onProgress) onProgress(96);
-    const meta = await complete(uploaded);
+
+    // 3. Verifikasi: retry 3x (kegagalan di sini biasanya hanya masalah jaringan)
+    const meta = await attempt(() => complete(uploaded), 3);
     if (onProgress) onProgress(100);
     return meta;
   };

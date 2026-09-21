@@ -49,7 +49,7 @@ router.post('/init', generalLimiter, async (req, res) => {
     if (!isUploadBridgeConfigured()) {
       return res.status(503).json({ success: false, message: 'Layanan upload belum dikonfigurasi di server' });
     }
-    const { form_slug, field_id, file_name, mime_type, size_bytes, respondent_name } = raw(req);
+    const { form_slug, field_id, file_name, mime_type, size_bytes } = raw(req);
 
     const form = await getOpenForm(String(form_slug || ''));
     if (!form) return res.status(404).json({ success: false, message: 'Form tidak ditemukan atau sudah ditutup' });
@@ -82,13 +82,12 @@ router.post('/init', generalLimiter, async (req, res) => {
     }
 
     const subfolder = sanitizeFolderName(field.label_id || field.label_en);
+    // Nama file sudah MEMUAT prefix nama responden (dipasang frontend dari kolom
+    // pertama form), jadi tidak perlu dikirim terpisah lagi.
     const fileName = sanitizeFileName(file_name);
-    // Nama responden untuk prefix nama file di Drive (mis. "20260921-153000_Rangga_Putra_foto.jpg")
-    const respondentName = sanitizeFileName(respondent_name).replace(/\s+/g, '_').slice(0, 60);
     const ticket = createUploadTicket({
       s: subfolder,           // nama sub-folder di Drive
-      n: fileName,            // nama file asli (sudah disanitasi)
-      u: respondentName,      // nama responden (prefix)
+      n: fileName,            // nama file (prefix nama responden sudah termasuk)
       m: mime,                // mime type
       z: size,                // ukuran byte
       f: form.slug,           // form asal

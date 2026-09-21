@@ -35,8 +35,6 @@ export default function FormResponses() {
     const q = search.toLowerCase();
     if (!q) return true;
     const values = [
-      r.respondent_name,
-      r.respondent_email,
       new Date(r.submitted_at).toLocaleString(),
       ...fields.map(f => [
         r.answers?.[f.id],
@@ -56,12 +54,13 @@ export default function FormResponses() {
   const exportCSV = () => {
     if (filtered.length === 0) return;
 
-    // Headers — field upload menghasilkan 2 kolom: Nama File + Link Drive
+    // Kolom HANYA mengikuti field form (+ nomor urut & waktu submit).
+    // Field upload menghasilkan 2 kolom: Nama File + Link Drive.
     const headers = ['No',
       ...fields.map(f => isFileField(f)
         ? [`${f.label_id} (Nama File)`, `${f.label_id} (Link Google Drive)`]
         : f.label_id).flat(),
-      'Email', 'Nama', 'Submitted'];
+      'Submitted'];
 
     // Rows
     const rows = filtered.map((r, i) => {
@@ -75,8 +74,6 @@ export default function FormResponses() {
           }
           return [csvCell(r.answers?.[f.id] || '')];
         }).flat(),
-        r.respondent_email || '-',
-        r.respondent_name || '-',
         new Date(r.submitted_at).toLocaleString()
       ];
       return row.join(',');
@@ -165,8 +162,6 @@ export default function FormResponses() {
             <thead className="bg-gray-50 border-b sticky top-0">
               <tr>
                 <th className="px-4 py-3 text-left font-medium">#</th>
-                <th className="px-4 py-3 text-left font-medium">Nama</th>
-                <th className="px-4 py-3 text-left font-medium">Email</th>
                 {fields.map(f => <th key={f.id} className="px-4 py-3 text-left font-medium">{f.label_id}</th>)}
                 <th className="px-4 py-3 text-left font-medium">Submitted</th>
               </tr>
@@ -174,8 +169,6 @@ export default function FormResponses() {
             <tbody className="divide-y">{filtered.map((r, i) => (
               <tr key={r.id} className="hover:bg-gray-50 align-top">
                 <td className="px-4 py-3 text-gray-500">{i + 1}</td>
-                <td className="px-4 py-3 font-medium whitespace-nowrap">{r.respondent_name || '-'}</td>
-                <td className="px-4 py-3 whitespace-nowrap">{r.respondent_email || '-'}</td>
                 {fields.map(f => (
                   <td key={f.id} className="px-4 py-3 max-w-xs">
                     {r.answer_files?.[f.id] ? (
