@@ -6,6 +6,7 @@ import cookieParser from 'cookie-parser';
 import config from './config.js';
 import { initDatabase } from './database/db.js';
 import { sanitizeAll } from './middleware/validator.js';
+import { snapshotRawBody } from './middleware/rawBody.js';
 
 // Routes
 import authRoutes from './routes/auth.js';
@@ -52,6 +53,10 @@ app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 
 // Cookie parser
 app.use(cookieParser(config.cookieSecret));
+
+// Snapshot body asli SEBELUM sanitasi (dipakai modul form agar teks
+// seperti ">500" atau "<500" tidak rusak oleh encoding XSS)
+app.use(snapshotRawBody);
 
 // Global input sanitization
 app.use(sanitizeAll);

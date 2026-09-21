@@ -4,8 +4,14 @@ import config from '../config.js';
 import { generalLimiter } from '../middleware/rateLimiter.js';
 import { createUploadTicket, isUploadBridgeConfigured } from '../utils/uploadTicket.js';
 import { getDriveFileMeta, isUnderRootFolder, isDriveConfigured } from '../utils/googleDrive.js';
+import { snapshotRawBody } from '../middleware/rawBody.js';
 
 const router = express.Router();
+
+// Ambil body ASLI sebelum sanitasi (nama file/sub-folder bisa memuat karakter
+// yang disandikan sanitizer; untuk upload kita pakai data persis dari browser)
+router.use(snapshotRawBody);
+const raw = (req) => req.rawBody || req.body || {};
 
 // Batas aman arsitektur: Apps Script menerima body POST maks ~50MB dan file
 // dikirim sebagai base64 (naik ~33%), jadi batas realistis per file: 30MB.
@@ -43,7 +49,7 @@ router.post('/init', generalLimiter, async (req, res) => {
     if (!isUploadBridgeConfigured()) {
       return res.status(503).json({ success: false, message: 'Layanan upload belum dikonfigurasi di server' });
     }
-    const { form_slug, field_id, file_name, mime_type, size_bytes } = req.body || {};
+    const { form_slug, field_id, file_name, mime_type, size_bytes } = raw(req);
 
     const form = await getOpenForm(String(form_slug || ''));
     if (!form) return res.status(404).json({ success: false, message: 'Form tidak ditemukan atau sudah ditutup' });
@@ -111,7 +117,7 @@ router.post('/init', generalLimiter, async (req, res) => {
  */
 router.post('/complete', generalLimiter, async (req, res) => {
   try {
-    const { form_slug, field_id, drive_file_id } = req.body || {};
+    const { form_slug, field_id, drive_file_id } = raw(req);
 
     const form = await getOpenForm(String(form_slug || ''));
     if (!form) return res.status(404).json({ success: false, message: 'Form tidak ditemukan atau sudah ditutup' });
@@ -148,10 +154,11 @@ router.post('/complete', generalLimiter, async (req, res) => {
     }
 
     // Mode tanpa service account: percayai metadata hasil upload Apps Script
-    const name = (String(req.body?.name || '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim().slice(0, 200)) || 'file';
-    const mimeType = String(req.body?.mime_type || '').slice(0, 100);
-    const size = Math.max(0, Math.min(Number(req.body?.size) || 0, 100 * 1024 * 1024));
-    const viewLinkRaw = String(req.body?.view_link || '');
+    const bodyMeta = raw(req);
+    const name = (String(bodyMeta?.name || '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim().slice(0, 200)) || 'file';
+    const mimeType = String(bodyMeta?.mime_type || '').slice(0, 100);
+    const size = Math.max(0, Math.min(Number(bodyMeta?.size) || 0, 100 * 1024 * 1024));
+    const viewLinkRaw = String(bodyMeta?.view_link || '');
     if (!/^https:\/\//.test(viewLinkRaw)) {
       return res.status(400).json({ success: false, message: 'Metadata file tidak lengkap (view_link wajib)' });
     }

@@ -2,6 +2,12 @@ import express from 'express';
 import db from '../database/db.js';
 import { authenticateToken, requireAdmin } from '../middleware/auth.js';
 import { sanitizeAll } from '../middleware/validator.js';
+import { decodeHtml, decodeFormField } from '../utils/entities.js';
+
+// Body ASLI (sebelum sanitasi XSS) — jawaban pengguna disimpan apa adanya
+// (mis. ">500" atau "<500" tidak diubah/dihapus). React meng-escape output
+// saat render, jadi tetap aman dari XSS.
+const raw = (req) => req.rawBody || req.body || {};
 
 const router = express.Router();
 
@@ -32,13 +38,18 @@ router.get('/:slug', async (req, res) => {
     
   const fields = await db.prepare('SELECT * FROM form_fields WHERE form_id = ? ORDER BY display_order ASC').all(form.id);
   
-  const parsedFields = fields.map(f => ({
-    ...f,
-    options: f.options ? JSON.parse(f.options) : null,
-    validation_rules: f.validation_rules ? JSON.parse(f.validation_rules) : null
-  }));
+  const parsedFields = fields.map(decodeFormField);
   
-  res.json({ success: true, data: { ...form, fields: parsedFields } });
+  res.json({ success: true, data: {
+    ...form,
+    title_id: decodeHtml(form.title_id),
+    title_en: decodeHtml(form.title_en),
+    description_id: decodeHtml(form.description_id),
+    description_en: decodeHtml(form.description_en),
+    success_message_id: decodeHtml(form.success_message_id),
+    success_message_en: decodeHtml(form.success_message_en),
+    fields: parsedFields,
+  } });
   } catch (err) {
     console.error('Form fetch error:', err);
     res.status(500).json({ success: false, message: 'Server error' });
@@ -49,7 +60,7 @@ router.get('/:slug', async (req, res) => {
 router.post('/:slug/submit', sanitizeAll, async (req, res) => {
   try {
     const { slug } = req.params;
-    const { answers, respondent_email, respondent_name } = req.body;
+    const { answers, respondent_email, respondent_name } = raw(req);
     
     const form = await db.prepare(`
       SELECT * FROM forms WHERE slug = ? AND is_active = 1 AND is_public = 1
@@ -129,7 +140,7 @@ router.post('/:slug/submit', sanitizeAll, async (req, res) => {
       if (field.is_required && field.field_type !== 'heading' && field.field_type !== 'paragraph') {
         const answer = answers?.[field.id];
         if (!answer || (typeof answer === 'string' && !answer.trim()) || (Array.isArray(answer) && answer.length === 0)) {
-          return res.status(400).json({ success: false, message: `Field "${field.label_id}" is required` });
+          return res.status(400).json({ success: false, message: `Field "${decodeHtml(field.label_id)}" is required` });
         }
       }
     }

@@ -2,6 +2,11 @@ import express from 'express';
 import db from '../database/db.js';
 import { authenticateToken, requireAdmin } from '../middleware/auth.js';
 import { sanitizeAll } from '../middleware/validator.js';
+import { decodeHtml, decodeFormField } from '../utils/entities.js';
+
+// Body ASLI (sebelum sanitasi XSS) — teks form disimpan apa adanya.
+// React meng-escape output saat render, jadi tetap aman dari XSS.
+const raw = (req) => req.rawBody || req.body || {};
 
 const router = express.Router();
 
@@ -62,13 +67,18 @@ router.get('/admin/:id', authenticateToken, requireAdmin, async (req, res) => {
     if (!form) return res.status(404).json({ success: false, message: 'Form not found' });
     
     const fields = await db.prepare('SELECT * FROM form_fields WHERE form_id = ? ORDER BY display_order ASC').all(id);
-    const parsedFields = fields.map(f => ({
-      ...f,
-      options: f.options ? JSON.parse(f.options) : null,
-      validation_rules: f.validation_rules ? JSON.parse(f.validation_rules) : null
-    }));
+    const parsedFields = fields.map(decodeFormField);
     
-    res.json({ success: true, data: { ...form, fields: parsedFields } });
+    res.json({ success: true, data: {
+      ...form,
+      title_id: decodeHtml(form.title_id),
+      title_en: decodeHtml(form.title_en),
+      description_id: decodeHtml(form.description_id),
+      description_en: decodeHtml(form.description_en),
+      success_message_id: decodeHtml(form.success_message_id),
+      success_message_en: decodeHtml(form.success_message_en),
+      fields: parsedFields,
+    } });
   } catch (err) {
     console.error('Form admin fetch error:', err);
     res.status(500).json({ success: false, message: 'Server error' });
@@ -78,7 +88,7 @@ router.get('/admin/:id', authenticateToken, requireAdmin, async (req, res) => {
 // POST /api/forms - Admin: Create form
 router.post('/', authenticateToken, requireAdmin, sanitizeAll, async (req, res) => {
   try {
-    const { title_id, title_en, description_id, description_en, success_message_id, success_message_en, is_public, allow_multiple, start_date, end_date, fields } = req.body;
+    const { title_id, title_en, description_id, description_en, success_message_id, success_message_en, is_public, allow_multiple, start_date, end_date, fields } = raw(req);
     if (!title_id) return res.status(400).json({ success: false, message: 'Title is required' });
     
     const slug = generateSlug(title_id);
@@ -128,7 +138,7 @@ router.post('/', authenticateToken, requireAdmin, sanitizeAll, async (req, res) 
 router.put('/:id', authenticateToken, requireAdmin, sanitizeAll, async (req, res) => {
   try {
     const { id } = req.params;
-    const { title_id, title_en, description_id, description_en, success_message_id, success_message_en, is_active, is_public, allow_multiple, start_date, end_date, fields } = req.body;
+    const { title_id, title_en, description_id, description_en, success_message_id, success_message_en, is_active, is_public, allow_multiple, start_date, end_date, fields } = raw(req);
     
     const existing = await db.prepare('SELECT * FROM forms WHERE id = ?').get(id);
     if (!existing) return res.status(404).json({ success: false, message: 'Form not found' });
@@ -192,17 +202,23 @@ router.get('/:id/responses', authenticateToken, requireAdmin, async (req, res) =
   try {
     const { id } = req.params;
     const responses = await db.prepare('SELECT * FROM form_responses WHERE form_id = ? ORDER BY submitted_at DESC').all(id);
-    const fields = await db.prepare('SELECT id, label_id, label_en, field_type FROM form_fields WHERE form_id = ? ORDER BY display_order').all(id);
+    const fields = (await db.prepare('SELECT id, label_id, label_en, field_type FROM form_fields WHERE form_id = ? ORDER BY display_order').all(id))
+      .map(f => ({ ...f, label_id: decodeHtml(f.label_id), label_en: decodeHtml(f.label_en) }));
     
     for (const r of responses) {
       const answers = await db.prepare('SELECT field_id, answer_text, answer_file FROM form_answers WHERE response_id = ?').all(r.id);
       r.answers = {};
       r.answer_files = {};
       answers.forEach(a => {
-        r.answers[a.field_id] = a.answer_text;
+        // Decode agar teks seperti "5 &gt; 3" tampil sebagai "5 > 3"
+        r.answers[a.field_id] = decodeHtml(a.answer_text);
         // Metadata file (JSON di answer_file) untuk field upload
         if (a.answer_file) {
-          try { r.answer_files[a.field_id] = JSON.parse(a.answer_file); } catch { /* abaikan */ }
+          try {
+            const fileMeta = JSON.parse(a.answer_file);
+            if (fileMeta && typeof fileMeta.name === 'string') fileMeta.name = decodeHtml(fileMeta.name);
+            r.answer_files[a.field_id] = fileMeta;
+          } catch { /* abaikan */ }
         }
       });
     }
