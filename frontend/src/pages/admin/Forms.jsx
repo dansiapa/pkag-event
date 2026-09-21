@@ -1,6 +1,6 @@
 ﻿import { useState, useEffect } from 'react';
 import { useOutletContext } from 'react-router-dom';
-import { PlusIcon, EditIcon, TrashIcon, EyeIcon, FileTextIcon, CopyIcon, BarChartIcon, DownloadIcon, SearchIcon } from '../../components/icons';
+import { PlusIcon, EditIcon, TrashIcon, EyeIcon, FileTextIcon, CopyIcon, BarChartIcon, DownloadIcon, SearchIcon, PowerIcon } from '../../components/icons';
 import { Card, Button, Modal, Input, Loading, toast } from '../../components/ui';
 import api from '../../utils/api';
 
@@ -138,6 +138,8 @@ export default function AdminForms() {
   const [forms, setForms] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
+  const [toggling, setToggling] = useState(null);
+  const [deleting, setDeleting] = useState(null);
   const [showResponses, setShowResponses] = useState(null);
   const [responses, setResponses] = useState({ responses: [], fields: [] });
   const [clearing, setClearing] = useState(false);
@@ -285,9 +287,28 @@ export default function AdminForms() {
     finally { setSaving(false); }
   };
 
-  const handleDelete = async (id) => {
-    if (!confirm('Hapus form ini?')) return;
-    await api.delete(`/forms/${id}`); toast.success('Dihapus'); fetchForms();
+  const handleDelete = async (f) => {
+    // Konfirmasi ketik nama form — mencegah hapus salah klik
+    const answer = prompt(`Hapus form "${f.title_id}" PERMANEN?\n\nSemua pertanyaan & respons ikut terhapus (file di Drive tidak ikut terhapus).\n\nKetik HAPUS untuk konfirmasi:`);
+    if (answer !== 'HAPUS') { if (answer !== null) toast.error('Konfirmasi tidak cocok — form tidak dihapus'); return; }
+    setDeleting(f.id);
+    try {
+      await api.delete(`/forms/${f.id}`);
+      toast.success('Form dihapus permanen');
+      fetchForms();
+    } catch (err) { toast.error(err.response?.data?.message || 'Gagal menghapus'); }
+    finally { setDeleting(null); }
+  };
+
+  // Toggle aktif/nonaktif form
+  const handleToggleActive = async (f) => {
+    setToggling(f.id);
+    try {
+      await api.put(`/forms/${f.id}`, { is_active: !f.is_active });
+      toast.success(`Form ${f.is_active ? 'dinonaktifkan' : 'diaktifkan'}`);
+      fetchForms();
+    } catch (err) { toast.error(err.response?.data?.message || 'Gagal mengubah status'); }
+    finally { setToggling(null); }
   };
 
   const copyLink = (slug) => { navigator.clipboard.writeText(`${window.location.origin}/form/${slug}`); toast.success('Link disalin'); };
@@ -308,7 +329,12 @@ export default function AdminForms() {
       ) : (
         <div className="grid gap-4">{forms.map(f => (
           <Card key={f.id} className="p-4 flex items-center justify-between">
-            <div><h3 className="font-semibold">{f.title_id}</h3><p className="text-sm text-gray-500">{f.field_count} fields Â· {f.response_count} responses</p></div>
+            <div><h3 className="font-semibold flex items-center gap-2">
+                {f.title_id}
+                <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${f.is_active ? 'bg-green-100 text-green-700' : 'bg-gray-200 text-gray-500'}`}>
+                  {f.is_active ? 'AKTIF' : 'NONAKTIF'}
+                </span>
+              </h3><p className="text-sm text-gray-500">{f.field_count} fields Â· {f.response_count} responses</p></div>
             <div className="flex gap-2">
               <Button variant="secondary" size="sm" onClick={() => copyLink(f.slug)}><CopyIcon className="w-4 h-4" /></Button>
               <Button variant="secondary" size="sm" onClick={() => handleViewResponses(f)}><BarChartIcon className="w-4 h-4" /></Button>
@@ -316,7 +342,16 @@ export default function AdminForms() {
               {isAdmin && (
                 <>
                   <Button variant="secondary" size="sm" onClick={() => handleEdit(f)}><EditIcon className="w-4 h-4" /></Button>
-                  <Button variant="danger" size="sm" onClick={() => handleDelete(f.id)}><TrashIcon className="w-4 h-4" /></Button>
+                  <Button
+                    variant={f.is_active ? 'success' : 'secondary'}
+                    size="sm"
+                    onClick={() => handleToggleActive(f)}
+                    loading={toggling === f.id}
+                    title={f.is_active ? 'Nonaktifkan form (tutup pendaftaran)' : 'Aktifkan form (buka pendaftaran)'}
+                  >
+                    <PowerIcon className="w-4 h-4" />
+                  </Button>
+                  <Button variant="danger" size="sm" onClick={() => handleDelete(f)} loading={deleting === f.id} title="Hapus form permanen"><TrashIcon className="w-4 h-4" /></Button>
                 </>
               )}
             </div>
