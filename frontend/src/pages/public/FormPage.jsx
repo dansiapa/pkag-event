@@ -213,6 +213,15 @@ export default function FormPage() {
 
   const isVisible = (field) => visibleFields.some(f => String(f.id) === String(field.id));
 
+  // Nama responden untuk prefix nama file di Drive: dari field teks/email
+  // pertama yang labelnya mengandung kata "nama" (mis. "Nama Lengkap")
+  const findRespondentName = () => {
+    const f = visibleFields.find(f => ['text', 'email'].includes(f.field_type) &&
+      /nama/i.test(`${f.label_id || ''} ${f.label_en || ''}`));
+    const v = f ? answers[f.id] : null;
+    return (typeof v === 'string' ? v.trim().slice(0, 60) : '') || '';
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
 
@@ -241,6 +250,7 @@ export default function FormPage() {
           slug,
           field: f,
           file,
+          respondentName: findRespondentName(),
           onProgress: (p) => setUploadProgress(prev => ({ ...prev, [f.id]: p })),
         });
         fileAnswers[f.id] = await run();
@@ -326,7 +336,7 @@ export default function FormPage() {
  *   3. Verifikasi via backend                      -> POST /forms/uploads/complete
  *   4. Metadata file dikirim sebagai jawaban field
  */
-export function uploadFormFile({ slug, field, file, onProgress }) {
+export function uploadFormFile({ slug, field, file, respondentName, onProgress }) {
   const init = async () => {
     const r = await api.post('/forms/uploads/init', {
       form_slug: slug,
@@ -334,6 +344,7 @@ export function uploadFormFile({ slug, field, file, onProgress }) {
       file_name: file.name,
       mime_type: file.type || 'application/octet-stream',
       size_bytes: file.size,
+      respondent_name: respondentName || '',
     });
     return r.data.data;
   };

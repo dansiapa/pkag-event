@@ -87,10 +87,11 @@ function doPost(e) {
     const root = DriveApp.getFolderById(ROOT_FOLDER_ID);
     const sub = findOrCreateFolder_(root, String(ticket.s || 'Upload'));
 
-    // ---- 4. Upload file (nama diberi stempel waktu agar unik & mudah dicari) ----
+    // ---- 4. Upload file: stempel waktu + prefix NAMA RESPONDEN ----
     const stamp = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyyMMdd-HHmmss');
+    const who = String(ticket.u || '').replace(/[\\/:*?"<>|]/g, '').replace(/\s+/g, '_').slice(0, 60);
     const safeName = String(ticket.n || 'file').replace(/[\\/:*?"<>|]/g, '_').slice(0, 120);
-    const blob = Utilities.newBlob(bytes, ticket.m || 'application/octet-stream', stamp + '_' + safeName);
+    const blob = Utilities.newBlob(bytes, ticket.m || 'application/octet-stream', stamp + (who ? '_' + who : '') + '_' + safeName);
     const file = sub.createFile(blob);
 
     return json_({
