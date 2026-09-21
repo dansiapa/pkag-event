@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { PlusIcon, EditIcon, TrashIcon } from '../../components/icons';
+import { PlusIcon, EditIcon, TrashIcon, LogoutIcon } from '../../components/icons';
 import { Card, Button, Modal, Input, Loading, toast } from '../../components/ui';
 import api from '../../utils/api';
 
@@ -35,7 +35,7 @@ export default function AdminUsers() {
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState(null);
-  const [form, setForm] = useState({ username: '', password: '', full_name: '', email: '', role: 'officer' });
+  const [form, setForm] = useState({ username: '', password: '', full_name: '', email: '', role: 'officer', multi_login: false, is_active: true });
 
   const fetchUsers = () => {
     api.get('/users')
@@ -60,7 +60,7 @@ export default function AdminUsers() {
       }
       setShowModal(false);
       setEditing(null);
-      setForm({ username: '', password: '', full_name: '', email: '', role: 'officer' });
+      setForm({ username: '', password: '', full_name: '', email: '', role: 'officer', multi_login: false, is_active: true });
       fetchUsers();
     } catch (err) {
       toast.error(err.response?.data?.message || 'Gagal menyimpan');
@@ -69,8 +69,26 @@ export default function AdminUsers() {
 
   const handleEdit = (user) => {
     setEditing(user);
-    setForm({ username: user.username, password: '', full_name: user.full_name, email: user.email || '', role: user.role });
+    setForm({
+      username: user.username,
+      password: '',
+      full_name: user.full_name,
+      email: user.email || '',
+      role: user.role,
+      multi_login: !!Number(user.multi_login),
+      is_active: !!Number(user.is_active),
+    });
     setShowModal(true);
+  };
+
+  // Keluarkan semua sesi (paksa logout semua perangkat user)
+  const handleRevokeSessions = async (user) => {
+    if (!confirm(`Keluarkan SEMUA sesi login "${user.full_name}"?\n\nSemua perangkat yang sedang login sebagai pengguna ini akan ter-logout.`)) return;
+    try {
+      const res = await api.delete(`/users/${user.id}/sessions`);
+      toast.success(res.data.message || 'Semua sesi dikeluarkan');
+      fetchUsers();
+    } catch (err) { toast.error(err.response?.data?.message || 'Gagal mengeluarkan sesi'); }
   };
 
   const handleDelete = async (id) => {
@@ -103,13 +121,34 @@ export default function AdminUsers() {
                 <RoleIcon />
               </div>
               <div className="flex-1">
-                <h3 className="font-semibold">{user.full_name}</h3>
+                <h3 className="font-semibold flex items-center gap-2 flex-wrap">
+                  {user.full_name}
+                  {!!Number(user.multi_login) ? (
+                    <span className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-blue-100 text-blue-700" title="Boleh login di banyak perangkat sekaligus">
+                      MULTI LOGIN
+                    </span>
+                  ) : (
+                    <span className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-amber-100 text-amber-700" title="Hanya 1 perangkat; login baru memutus sesi lama">
+                      1 PERANGKAT
+                    </span>
+                  )}
+                  {Number(user.active_sessions) > 0 && (
+                    <span className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-green-100 text-green-700">
+                      {user.active_sessions} SESI AKTIF
+                    </span>
+                  )}
+                </h3>
                 <p className="text-sm text-gray-500">@{user.username} · {role.label}</p>
               </div>
               <span className={`px-3 py-1 rounded-full text-xs font-medium ${user.is_active ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
                 {user.is_active ? 'Aktif' : 'Nonaktif'}
               </span>
               <div className="flex gap-2">
+                {Number(user.active_sessions) > 0 && (
+                  <Button variant="ghost" size="sm" onClick={() => handleRevokeSessions(user)} title="Keluarkan semua sesi login pengguna ini">
+                    <LogoutIcon className="w-4 h-4 text-amber-600" />
+                  </Button>
+                )}
                 <Button variant="ghost" size="sm" onClick={() => handleEdit(user)}><EditIcon className="w-4 h-4" /></Button>
                 <Button variant="ghost" size="sm" onClick={() => handleDelete(user.id)}><TrashIcon className="w-4 h-4 text-red-500" /></Button>
               </div>
@@ -139,6 +178,40 @@ export default function AdminUsers() {
               {form.role === 'usher' && 'Scanner only: hanya dapat mengakses scanner untuk check-in'}
             </p>
           </div>
+          {/* Kontrol Multi-Login */}
+          <div className="p-3 bg-gray-50 rounded-lg border border-gray-200 space-y-3">
+            <label className="flex items-start gap-3 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={form.multi_login}
+                onChange={e => setForm({ ...form, multi_login: e.target.checked })}
+                className="mt-1 w-4 h-4"
+              />
+              <span>
+                <span className="font-medium text-sm block">Izinkan Multi Login (banyak perangkat)</span>
+                <span className="text-xs text-gray-500">
+                  {form.multi_login
+                    ? 'Pengguna ini boleh login di beberapa perangkat sekaligus (mis. HP + laptop).'
+                    : 'Hanya boleh 1 perangkat aktif: setiap login baru akan otomatis memutus sesi lama.'}
+                </span>
+              </span>
+            </label>
+            {editing && (
+              <label className="flex items-start gap-3 cursor-pointer border-t border-gray-200 pt-3">
+                <input
+                  type="checkbox"
+                  checked={form.is_active}
+                  onChange={e => setForm({ ...form, is_active: e.target.checked })}
+                  className="mt-1 w-4 h-4"
+                />
+                <span>
+                  <span className="font-medium text-sm block">Akun Aktif</span>
+                  <span className="text-xs text-gray-500">Nonaktifkan untuk memblokir pengguna ini login sama sekali.</span>
+                </span>
+              </label>
+            )}
+          </div>
+
           <div className="flex justify-end gap-3 pt-4">
             <Button type="button" variant="secondary" onClick={() => setShowModal(false)}>Batal</Button>
             <Button type="submit">{editing ? 'Simpan' : 'Buat'}</Button>

@@ -1,5 +1,6 @@
 import jwt from 'jsonwebtoken';
 import config from '../config.js';
+import { isSessionActive, hashToken, getSession } from '../utils/sessions.js';
 
 // Token blacklist (untuk logout) - in production gunakan Redis
 const tokenBlacklist = new Set();
@@ -12,7 +13,7 @@ const ROLES = {
 };
 
 // Verify JWT Token Middleware
-export function authenticateToken(req, res, next) {
+export async function authenticateToken(req, res, next) {
   const authHeader = req.headers['authorization'];
   // Support token from header OR query string (for file downloads)
   const token = (authHeader && authHeader.split(' ')[1]) || req.query.token;
@@ -41,6 +42,20 @@ export function authenticateToken(req, res, next) {
     // Validate token structure
     if (!decoded.payload.id || !decoded.payload.role) {
       throw new Error('Invalid token structure');
+    }
+    
+    // Kontrol multi-login: sesi harus masih terdaftar (dihapus bila user
+    // dinonaktifkan multi-login-nya atau dikeluarkan admin).
+    // Token lama tanpa sid (dibuat sebelum fitur ini) tetap dihormati.
+    if (decoded.payload.sid) {
+      const active = await isSessionActive(decoded.payload.sid);
+      if (!active) {
+        return res.status(401).json({
+          success: false,
+          message: 'Sesi diakhiri: akun ini sudah login di perangkat lain',
+          code: 'SESSION_REVOKED'
+        });
+      }
     }
     
     req.user = decoded.payload;
@@ -105,7 +120,7 @@ export function hasMinRole(userRole, requiredRole) {
 }
 
 // Generate JWT Token with secure options
-export function generateToken(user) {
+export function generateToken(user, sessionId = null) {
   const payload = { 
     id: user.id, 
     username: user.username, 
@@ -113,6 +128,7 @@ export function generateToken(user) {
     fullName: user.full_name,
     iat: Math.floor(Date.now() / 1000)
   };
+  if (sessionId) payload.sid = sessionId;
   
   return jwt.sign(payload, config.jwtSecret, {
     algorithm: 'HS256',
@@ -122,12 +138,13 @@ export function generateToken(user) {
 }
 
 // Generate Refresh Token
-export function generateRefreshToken(user) {
+export function generateRefreshToken(user, sessionId = null) {
   const payload = { 
     id: user.id, 
     type: 'refresh',
     iat: Math.floor(Date.now() / 1000)
   };
+  if (sessionId) payload.sid = sessionId;
   
   return jwt.sign(payload, config.jwtSecret, {
     algorithm: 'HS256',

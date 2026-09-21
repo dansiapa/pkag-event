@@ -2,6 +2,7 @@ import express from 'express';
 import bcrypt from 'bcryptjs';
 import db from '../database/db.js';
 import { generateToken, generateRefreshToken, revokeToken, verifyRefreshToken } from '../middleware/auth.js';
+import { createSession, isSessionActive, updateSessionToken, getSession } from '../utils/sessions.js';
 import { validators } from '../middleware/validators.js';
 import { handleValidationErrors, sanitizeAll } from '../middleware/validator.js';
 import { authLimiter } from '../middleware/rateLimiter.js';
@@ -87,9 +88,12 @@ router.post('/login',
         'UPDATE users SET login_attempts = 0, locked_until = NULL WHERE id = ?'
       ).run(user.id);
       
-      // Generate tokens
-      const accessToken = generateToken(user);
-      const refreshToken = generateRefreshToken(user);
+      // Generate tokens — sid menautkan token ke sebuah sesi login,
+      // sehingga kebijakan multi_login bisa ditegakkan.
+      const sessionId = await createSession(user, 'pending', req);
+      const accessToken = generateToken(user, sessionId);
+      const refreshToken = generateRefreshToken(user, sessionId);
+      await updateSessionToken(sessionId, accessToken);
       
       res.json({
         success: true,
@@ -97,7 +101,8 @@ router.post('/login',
         data: {
           user: sanitizeUser(user),
           accessToken,
-          refreshToken
+          refreshToken,
+          multi_login: Number(user.multi_login) ? 1 : 0
         }
       });
       
@@ -131,6 +136,15 @@ router.post('/refresh', sanitizeAll, async (req, res) => {
       });
     }
     
+    // Sesi harus masih aktif (dibatalkan saat multi_login=0 & login baru)
+    if (decoded.sid && !(await isSessionActive(decoded.sid))) {
+      return res.status(401).json({
+        success: false,
+        message: 'Sesi sudah berakhir, silakan login kembali',
+        code: 'SESSION_REVOKED'
+      });
+    }
+    
     const user = await db.prepare('SELECT * FROM users WHERE id = ? AND is_active = 1').get(decoded.id);
     if (!user) {
       return res.status(401).json({
@@ -139,7 +153,9 @@ router.post('/refresh', sanitizeAll, async (req, res) => {
       });
     }
     
-    const newAccessToken = generateToken(user);
+    const newAccessToken = generateToken(user, decoded.sid || null);
+    // Rotasi: simpan token terbaru pada sesi
+    if (decoded.sid) await updateSessionToken(decoded.sid, newAccessToken);
     
     res.json({
       success: true,
@@ -156,12 +172,20 @@ router.post('/refresh', sanitizeAll, async (req, res) => {
 });
 
 // POST /api/auth/logout
-router.post('/logout', (req, res) => {
+router.post('/logout', async (req, res) => {
   const authHeader = req.headers['authorization'];
   const token = authHeader && authHeader.split(' ')[1];
   
   if (token) {
     revokeToken(token);
+    // Hapus sesi login agar token tidak bisa dipakai lagi
+    try {
+      const jwt = (await import('jsonwebtoken')).default;
+      const decoded = jwt.decode(token);
+      if (decoded?.sid) {
+        await db.prepare('DELETE FROM user_sessions WHERE session_id = ?').run(decoded.sid);
+      }
+    } catch { /* abaikan */ }
   }
   
   res.json({

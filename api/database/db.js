@@ -68,6 +68,7 @@ CREATE TABLE IF NOT EXISTS users (
     email TEXT,
     role TEXT DEFAULT 'officer' CHECK(role IN ('admin', 'officer')),
     is_active INTEGER DEFAULT 1,
+    multi_login INTEGER DEFAULT 0,
     login_attempts INTEGER DEFAULT 0,
     locked_until DATETIME,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -205,6 +206,25 @@ CREATE TABLE IF NOT EXISTS form_answers (
     FOREIGN KEY (response_id) REFERENCES form_responses(id) ON DELETE CASCADE,
     FOREIGN KEY (field_id) REFERENCES form_fields(id) ON DELETE CASCADE
 );
+
+-- Sesi login (kontrol multi-login per pengguna)
+-- multi_login = 0 -> login baru menghapus sesi lama; 1 -> boleh banyak perangkat
+CREATE TABLE IF NOT EXISTS user_sessions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    session_id TEXT NOT NULL UNIQUE,
+    token_hash TEXT NOT NULL,
+    user_agent TEXT,
+    ip TEXT,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    last_seen_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    expires_at DATETIME,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_user_sessions_user ON user_sessions(user_id);
+CREATE INDEX IF NOT EXISTS idx_user_sessions_hash ON user_sessions(token_hash);
+
 `;
 
 // Initialize database
@@ -229,6 +249,22 @@ export async function initDatabase() {
   try {
     await client.execute('ALTER TABLE registrations ADD COLUMN ticket_count INTEGER DEFAULT 1');
     console.log('✅ Added ticket_count column');
+  } catch (e) {
+    // Column already exists - ignore
+  }
+  
+  // Migration: kolom multi_login pada users (kontrol boleh login banyak perangkat)
+  try {
+    await client.execute('ALTER TABLE users ADD COLUMN multi_login INTEGER DEFAULT 0');
+    console.log('✅ Added multi_login column');
+  } catch (e) {
+    // Column already exists - ignore
+  }
+  
+  // Migration: kolom validation_rules pada form_fields (aturan field upload)
+  try {
+    await client.execute('ALTER TABLE form_fields ADD COLUMN validation_rules TEXT');
+    console.log('✅ Added validation_rules column');
   } catch (e) {
     // Column already exists - ignore
   }
