@@ -140,6 +140,7 @@ export default function AdminForms() {
   const [showModal, setShowModal] = useState(false);
   const [showResponses, setShowResponses] = useState(null);
   const [responses, setResponses] = useState({ responses: [], fields: [] });
+  const [clearing, setClearing] = useState(false);
   const [editingForm, setEditingForm] = useState(null);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState(emptyForm);
@@ -157,6 +158,27 @@ export default function AdminForms() {
   const handleViewResponses = async (f) => {
     const res = await api.get(`/forms/${f.id}/responses`);
     setResponses(res.data.data); setShowResponses(f);
+  };
+
+  // Kosongkan semua respons form (dengan konfirmasi ketat)
+  const handleClearResponses = async () => {
+    const f = showResponses;
+    if (!f) return;
+    const total = responses.responses.length;
+    if (total === 0) { toast.info('Tidak ada respons untuk dikosongkan'); return; }
+    if (!confirm(`Kosongkan SEMUA respons form "${f.title_id}"?\n\nTotal: ${total} respons.\nSemua jawaban akan dihapus PERMANEN dan tidak bisa dibatalkan!`)) return;
+    setClearing(true);
+    try {
+      const res = await api.delete(`/forms/${f.id}/responses`);
+      toast.success(res.data.message || 'Semua respons dikosongkan');
+      const fresh = await api.get(`/forms/${f.id}/responses`);
+      setResponses(fresh.data.data);
+      fetchForms();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Gagal mengosongkan respons');
+    } finally {
+      setClearing(false);
+    }
   };
 
   // ---- Section helpers ----
@@ -609,7 +631,12 @@ function ResponsesModal({ show, onClose, title, responses }) {
                 className="w-full pl-10 pr-4 py-2 border rounded-lg"
               />
             </div>
-            <Button size="sm" onClick={exportCSV}><DownloadIcon className="w-4 h-4 mr-2" />Export CSV</Button>
+            <div className="flex gap-2">
+              <Button size="sm" onClick={exportCSV} disabled={filtered.length === 0}><DownloadIcon className="w-4 h-4 mr-2" />Export CSV</Button>
+              <Button size="sm" variant="danger" onClick={handleClearResponses} loading={clearing} disabled={responses.responses.length === 0} title="Hapus semua respons form ini">
+                🗑 Kosongkan Respons
+              </Button>
+            </div>
           </div>
 
           {filtered.length === 0 ? <Card className="p-8 text-center text-gray-500">Tidak ada response yang cocok</Card> : (

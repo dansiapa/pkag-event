@@ -225,4 +225,29 @@ router.get('/:id/responses', authenticateToken, requireAdmin, async (req, res) =
   }
 });
 
+// DELETE /api/forms/:id/responses - Admin: kosongkan semua respons form
+// (jawaban + metadata file ikut terhapus; form & pertanyaan tetap utuh)
+router.delete('/:id/responses', authenticateToken, requireAdmin, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const form = await db.prepare('SELECT id FROM forms WHERE id = ?').get(id);
+    if (!form) return res.status(404).json({ success: false, message: 'Form not found' });
+    
+    // Batch: hapus jawaban dulu, lalu responsenya (sekali round-trip, atomik)
+    const results = await db.batch([
+      { sql: 'DELETE FROM form_answers WHERE response_id IN (SELECT id FROM form_responses WHERE form_id = ?)', args: [id] },
+      { sql: 'DELETE FROM form_responses WHERE form_id = ?', args: [id] },
+    ]);
+    
+    res.json({
+      success: true,
+      message: `Semua respons dikosongkan (${results[1].changes} respons dihapus)`,
+      data: { deleted_responses: results[1].changes, deleted_answers: results[0].changes },
+    });
+  } catch (err) {
+    console.error('Form responses clear error:', err);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+
 export default router;
