@@ -23,6 +23,7 @@ import AdminSettings from './pages/admin/Settings';
 import AdminRegistrations from './pages/admin/Registrations';
 import ThemeSettings from './pages/admin/ThemeSettings';
 import AdminForms from './pages/admin/Forms';
+import FormResponses from './pages/admin/FormResponses';
 
 // Officer pages
 import Scanner from './pages/officer/Scanner';
@@ -63,6 +64,7 @@ export default function App() {
           <Route path="settings" element={<ProtectedRoute requireAdmin><AdminSettings /></ProtectedRoute>} />
           <Route path="theme" element={<ProtectedRoute requireAdmin><ThemeSettings /></ProtectedRoute>} />
           <Route path="forms" element={<ProtectedRoute requireAdmin><AdminForms /></ProtectedRoute>} />
+          <Route path="forms/:id/responses" element={<ProtectedRoute requireAdmin><FormResponses /></ProtectedRoute>} />
         </Route>
         
         {/* Officer Routes */}

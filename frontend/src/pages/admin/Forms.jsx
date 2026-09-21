@@ -1,5 +1,5 @@
 ﻿import { useState, useEffect } from 'react';
-import { useOutletContext } from 'react-router-dom';
+import { useOutletContext, useNavigate } from 'react-router-dom';
 import { PlusIcon, EditIcon, TrashIcon, EyeIcon, FileTextIcon, CopyIcon, BarChartIcon, DownloadIcon, SearchIcon, PowerIcon } from '../../components/icons';
 import { Card, Button, Modal, Input, Loading, toast } from '../../components/ui';
 import api from '../../utils/api';
@@ -135,14 +135,12 @@ const flattenSections = (sections = []) => {
 
 export default function AdminForms() {
   const { isAdmin } = useOutletContext() || {};
+  const navigate = useNavigate();
   const [forms, setForms] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
   const [toggling, setToggling] = useState(null);
   const [deleting, setDeleting] = useState(null);
-  const [showResponses, setShowResponses] = useState(null);
-  const [responses, setResponses] = useState({ responses: [], fields: [] });
-  const [clearing, setClearing] = useState(false);
   const [editingForm, setEditingForm] = useState(null);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState(emptyForm);
@@ -157,31 +155,8 @@ export default function AdminForms() {
     setEditingForm(f); setShowModal(true);
   };
 
-  const handleViewResponses = async (f) => {
-    const res = await api.get(`/forms/${f.id}/responses`);
-    setResponses(res.data.data); setShowResponses(f);
-  };
-
-  // Kosongkan semua respons form (dengan konfirmasi ketat)
-  const handleClearResponses = async () => {
-    const f = showResponses;
-    if (!f) return;
-    const total = responses.responses.length;
-    if (total === 0) { toast.info('Tidak ada respons untuk dikosongkan'); return; }
-    if (!confirm(`Kosongkan SEMUA respons form "${f.title_id}"?\n\nTotal: ${total} respons.\nSemua jawaban akan dihapus PERMANEN dan tidak bisa dibatalkan!`)) return;
-    setClearing(true);
-    try {
-      const res = await api.delete(`/forms/${f.id}/responses`);
-      toast.success(res.data.message || 'Semua respons dikosongkan');
-      const fresh = await api.get(`/forms/${f.id}/responses`);
-      setResponses(fresh.data.data);
-      fetchForms();
-    } catch (err) {
-      toast.error(err.response?.data?.message || 'Gagal mengosongkan respons');
-    } finally {
-      setClearing(false);
-    }
-  };
+  // Buka halaman respons penuh
+  const handleViewResponses = (f) => navigate(`/admin/forms/${f.id}/responses`);
 
   // ---- Section helpers ----
   const addSection = () => setForm(p => ({ ...p, sections: [...(p.sections || []), { ...emptySection, fields: [] }] }));
@@ -377,7 +352,6 @@ export default function AdminForms() {
         addDependentSection={addDependentSection}
         getSourceQuestions={getSourceQuestions}
       />
-      <ResponsesModal show={!!showResponses} onClose={() => setShowResponses(null)} title={showResponses?.title_id} responses={responses} onClear={handleClearResponses} clearing={clearing} />
     </div>
   );
 }
@@ -564,156 +538,6 @@ function SectionCard({ sIdx, sec, sections, fieldTypes, updateSection, removeSec
         ))}
       </div>
     </div>
-  );
-}
-
-function ResponsesModal({ show, onClose, title, responses, onClear, clearing }) {
-  const [search, setSearch] = useState('');
-  if (!show) return null;
-  
-  const allResponses = responses.responses || [];
-  const fields = responses.fields || [];
-  const filtered = allResponses.filter(r => {
-    const q = search.toLowerCase();
-    if (!q) return true;
-    const values = [
-      r.respondent_name,
-      r.respondent_email,
-      new Date(r.submitted_at).toLocaleString(),
-      ...fields.map(f => [
-        r.answers?.[f.id],
-        r.answer_files?.[f.id]?.name,
-        r.answer_files?.[f.id]?.view_link,
-      ]).flat()
-    ];
-    return values.some(v => String(v || '').toLowerCase().includes(q));
-  });
-  
-  // Escape nilai untuk CSV (koma, kutip, newline)
-  const csvCell = (val) => {
-    const s = String(val ?? '');
-    return (s.includes(',') || s.includes('"') || s.includes('\n')) ? `"${s.replace(/"/g, '""')}"` : s;
-  };
-  const isFileField = (f) => f.field_type === 'file';
-  
-  const exportCSV = () => {
-    if (filtered.length === 0) return;
-    
-    // Headers — field upload menghasilkan 2 kolom: Nama File + Link Drive
-    const headers = ['No',
-      ...fields.map(f => isFileField(f)
-        ? [`${f.label_id} (Nama File)`, `${f.label_id} (Link Google Drive)`]
-        : f.label_id).flat(),
-      'Email', 'Nama', 'Submitted'];
-    
-    // Rows
-    const rows = filtered.map((r, i) => {
-      const row = [
-        i + 1,
-        ...fields.map(f => {
-          // Field upload: keluarkan nama file + link Google Drive
-          if (isFileField(f)) {
-            const af = r.answer_files?.[f.id];
-            return [csvCell(af?.name || af?.drive_file_id || ''), csvCell(af?.view_link || '')];
-          }
-          return [csvCell(r.answers?.[f.id] || '')];
-        }).flat(),
-        r.respondent_email || '-',
-        r.respondent_name || '-',
-        new Date(r.submitted_at).toLocaleString()
-      ];
-      return row.join(',');
-    });
-    
-    const csv = [headers.join(','), ...rows].join('\n');
-    const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `form-responses-${title?.replace(/\s+/g, '-') || 'export'}-${new Date().toISOString().split('T')[0]}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
-    toast.success('CSV exported');
-  };
-
-  return (
-    <Modal isOpen={show} onClose={onClose} title={`Responses: ${title}`} size="xl">
-      {allResponses.length === 0 ? <p className="text-center text-gray-500 py-8">Belum ada response</p> : (
-        <>
-          <div className="grid grid-cols-3 gap-4 mb-5">
-            <Card className="p-4">
-              <p className="text-2xl font-bold">{allResponses.length}</p>
-              <p className="text-sm text-gray-500">Total Response</p>
-            </Card>
-            <Card className="p-4">
-              <p className="text-2xl font-bold">{fields.length}</p>
-              <p className="text-sm text-gray-500">Field</p>
-            </Card>
-            <Card className="p-4">
-              <p className="text-2xl font-bold">{filtered.length}</p>
-              <p className="text-sm text-gray-500">Hasil Filter</p>
-            </Card>
-          </div>
-
-          <div className="flex flex-col md:flex-row gap-3 md:items-center md:justify-between mb-4">
-            <div className="relative flex-1">
-              <SearchIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
-              <input
-                type="text"
-                placeholder="Cari nama, email, jawaban, atau tanggal..."
-                value={search}
-                onChange={e => setSearch(e.target.value)}
-                className="w-full pl-10 pr-4 py-2 border rounded-lg"
-              />
-            </div>
-            <div className="flex gap-2">
-              <Button size="sm" onClick={exportCSV} disabled={filtered.length === 0}><DownloadIcon className="w-4 h-4 mr-2" />Export CSV</Button>
-              <Button size="sm" variant="danger" onClick={onClear} loading={clearing} disabled={responses.responses.length === 0} title="Hapus semua respons form ini">
-                🗑 Kosongkan Respons
-              </Button>
-            </div>
-          </div>
-
-          {filtered.length === 0 ? <Card className="p-8 text-center text-gray-500">Tidak ada response yang cocok</Card> : (
-          <div className="overflow-x-auto max-h-[60vh]">
-            <table className="w-full text-sm">
-              <thead className="bg-gray-50 border-b sticky top-0">
-                <tr>
-                  <th className="px-4 py-3 text-left font-medium">#</th>
-                  <th className="px-4 py-3 text-left font-medium">Nama</th>
-                  <th className="px-4 py-3 text-left font-medium">Email</th>
-                  {fields.map(f => <th key={f.id} className="px-4 py-3 text-left font-medium">{f.label_id}</th>)}
-                  <th className="px-4 py-3 text-left font-medium">Submitted</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y">{filtered.map((r, i) => (
-                <tr key={r.id} className="hover:bg-gray-50 align-top">
-                  <td className="px-4 py-3 text-gray-500">{i+1}</td>
-                  <td className="px-4 py-3 font-medium whitespace-nowrap">{r.respondent_name || '-'}</td>
-                  <td className="px-4 py-3 whitespace-nowrap">{r.respondent_email || '-'}</td>
-                  {fields.map(f => (
-                    <td key={f.id} className="px-4 py-3 max-w-xs">
-                      {r.answer_files?.[f.id] ? (
-                        <div className="space-y-0.5">
-                          <a href={r.answer_files[f.id].view_link} target="_blank" rel="noreferrer" className="text-blue-600 underline font-medium block break-all">
-                            📎 {r.answer_files[f.id].name}
-                          </a>
-                          <a href={r.answer_files[f.id].view_link} target="_blank" rel="noreferrer" className="text-gray-400 text-xs break-all block">
-                            {r.answer_files[f.id].view_link}
-                          </a>
-                        </div>
-                      ) : (r.answers?.[f.id] || '-')}
-                    </td>
-                  ))}
-                  <td className="px-4 py-3 text-gray-500 whitespace-nowrap">{new Date(r.submitted_at).toLocaleString()}</td>
-                </tr>
-              ))}</tbody>
-            </table>
-          </div>
-          )}
-        </>
-      )}
-    </Modal>
   );
 }
 
