@@ -196,8 +196,8 @@ router.get('/:id/responses', authenticateToken, requireAdmin, async (req, res) =
   try {
     const { id } = req.params;
     const responses = await db.prepare('SELECT * FROM form_responses WHERE form_id = ? ORDER BY submitted_at DESC').all(id);
-    // Hanya pertanyaan (heading/paragraph bukan pertanyaan -> bukan kolom)
-    const fields = (await db.prepare("SELECT id, label_id, label_en, field_type FROM form_fields WHERE form_id = ? AND field_type NOT IN ('heading', 'paragraph') ORDER BY display_order").all(id))
+    // SEMUA field jadi kolom (termasuk heading/paragraph), urut sesuai form
+    const fields = (await db.prepare('SELECT id, label_id, label_en, field_type FROM form_fields WHERE form_id = ? ORDER BY display_order').all(id))
       .map(f => ({ ...f, label_id: decodeHtml(f.label_id), label_en: decodeHtml(f.label_en) }));
     
     for (const r of responses) {
