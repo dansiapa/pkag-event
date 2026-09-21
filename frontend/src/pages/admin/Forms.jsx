@@ -10,6 +10,7 @@ const fieldTypes = [
   { value: 'date', label: 'Date' }, { value: 'select', label: 'Dropdown' },
   { value: 'radio', label: 'Radio' }, { value: 'checkbox', label: 'Checkbox' },
   { value: 'rating', label: 'Rating' }, { value: 'heading', label: 'Heading' },
+  { value: 'file', label: 'Upload File (Foto/Video)' },
 ];
 
 // Tipe field yang bisa menerima jawaban (dipakai sebagai sumber kondisi / section)
@@ -23,7 +24,7 @@ const operators = [
 ];
 
 const emptyForm = { title_id: '', description_id: '', is_public: true, allow_multiple: false, fields: [], sections: [] };
-const emptyField = { field_type: 'text', label_id: '', options: [], is_required: false };
+const emptyField = { field_type: 'text', label_id: '', options: [], is_required: false, file_allowed: 'both', max_size_mb: 20 };
 const emptySection = { title_id: '', description_id: '', condition_field_id: null, condition_operator: 'equals', condition_value: '', fields: [] };
 
 const isAnswerable = (f) => ANSWERABLE_TYPES.includes(f.field_type);
@@ -69,6 +70,11 @@ const buildSections = (fields = []) => {
         label_id: f.label_id || '',
         options: f.options || [],
         is_required: !!f.is_required,
+        // Aturan field upload (foto/video & ukuran maks) disimpan di validation_rules
+        ...(f.field_type === 'file' ? {
+          file_allowed: f.validation_rules?.allowed || 'both',
+          max_size_mb: f.validation_rules?.max_size_mb || 20,
+        } : {}),
       });
     }
   });
@@ -533,7 +539,9 @@ function ResponsesModal({ show, onClose, title, responses }) {
       const row = [
         i + 1,
         ...fields.map(f => {
-          const val = r.answers?.[f.id] || '';
+          // Field upload: export nama file (metadata ada di answer_files)
+          const af = r.answer_files?.[f.id];
+          const val = af ? (af.name || af.drive_file_id || '') : (r.answers?.[f.id] || '');
           // Escape quotes and wrap in quotes if contains comma
           if (typeof val === 'string' && (val.includes(',') || val.includes('"') || val.includes('\n'))) {
             return `"${val.replace(/"/g, '""')}"`;
@@ -608,7 +616,15 @@ function ResponsesModal({ show, onClose, title, responses }) {
                   <td className="px-4 py-3 text-gray-500">{i+1}</td>
                   <td className="px-4 py-3 font-medium whitespace-nowrap">{r.respondent_name || '-'}</td>
                   <td className="px-4 py-3 whitespace-nowrap">{r.respondent_email || '-'}</td>
-                  {fields.map(f => <td key={f.id} className="px-4 py-3 max-w-xs truncate">{r.answers?.[f.id] || '-'}</td>)}
+                  {fields.map(f => (
+                    <td key={f.id} className="px-4 py-3 max-w-xs truncate">
+                      {r.answer_files?.[f.id] ? (
+                        <a href={r.answer_files[f.id].view_link} target="_blank" rel="noreferrer" className="text-blue-600 underline break-all">
+                          📎 {r.answer_files[f.id].name}
+                        </a>
+                      ) : (r.answers?.[f.id] || '-')}
+                    </td>
+                  ))}
                   <td className="px-4 py-3 text-gray-500 whitespace-nowrap">{new Date(r.submitted_at).toLocaleString()}</td>
                 </tr>
               ))}</tbody>
@@ -629,6 +645,7 @@ function ResponsesModal({ show, onClose, title, responses }) {
 function FieldCard({ sIdx, fIdx, field, fieldTypes, updateField, removeField, makeDependency }) {
   const hasOptions = ['select', 'radio', 'checkbox'].includes(field.field_type);
   const canBeSource = isAnswerable(field);
+  const isFile = field.field_type === 'file';
 
   return (
     <div className="p-2.5 mb-2 bg-gray-50 rounded border">
@@ -654,6 +671,36 @@ function FieldCard({ sIdx, fIdx, field, fieldTypes, updateField, removeField, ma
           className="px-2 py-1 border rounded text-sm"
         />
       </div>
+
+      {isFile && (
+        <div className="mb-2 p-2 bg-white rounded border border-dashed">
+          <p className="text-xs font-semibold text-gray-600 uppercase mb-2">Pengaturan Upload</p>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+            <div>
+              <label className="block text-xs text-gray-500 mb-1">Jenis file yang diizinkan</label>
+              <select
+                value={field.file_allowed || 'both'}
+                onChange={e => updateField(sIdx, fIdx, 'file_allowed', e.target.value)}
+                className="w-full px-2 py-1 border rounded text-sm"
+              >
+                <option value="both">Foto & Video</option>
+                <option value="image">Foto saja</option>
+                <option value="video">Video saja</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs text-gray-500 mb-1">Ukuran maksimal (MB, 1-30)</label>
+              <input
+                type="number" min="1" max="30"
+                value={field.max_size_mb || 20}
+                onChange={e => updateField(sIdx, fIdx, 'max_size_mb', e.target.value)}
+                className="w-full px-2 py-1 border rounded text-sm"
+              />
+            </div>
+          </div>
+          <p className="text-xs text-gray-400 mt-1">File akan tersimpan otomatis ke Google Drive, dalam sub-folder sesuai nama pertanyaan ini.</p>
+        </div>
+      )}
 
       {hasOptions && (
         <div className="mb-2 p-2 bg-white rounded border border-dashed">

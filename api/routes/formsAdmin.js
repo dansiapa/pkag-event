@@ -97,11 +97,12 @@ router.post('/', authenticateToken, requireAdmin, sanitizeAll, async (req, res) 
       for (let i = 0; i < fields.length; i++) {
         const f = fields[i];
         const ins = await db.prepare(`
-          INSERT INTO form_fields (form_id, field_type, label_id, label_en, placeholder_id, placeholder_en, options, is_required, display_order, condition_field_id, condition_operator, condition_value)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          INSERT INTO form_fields (form_id, field_type, label_id, label_en, placeholder_id, placeholder_en, options, is_required, display_order, condition_field_id, condition_operator, condition_value, validation_rules)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `).run(formId, f.field_type, f.label_id, f.label_en || f.label_id, f.placeholder_id || null, f.placeholder_en || null,
           f.options ? JSON.stringify(f.options) : null, f.is_required ? 1 : 0, i,
-          null, null, null);
+          null, null, null,
+          f.field_type === 'file' ? JSON.stringify({ allowed: ['image', 'video', 'both'].includes(f.file_allowed) ? f.file_allowed : 'both', max_size_mb: Math.min(Math.max(parseInt(f.max_size_mb) || 20, 1), 30) }) : null);
         insertedIds.push(Number(ins.lastInsertRowid));
       }
 
@@ -146,11 +147,12 @@ router.put('/:id', authenticateToken, requireAdmin, sanitizeAll, async (req, res
       for (let i = 0; i < fields.length; i++) {
         const f = fields[i];
         const ins = await db.prepare(`
-          INSERT INTO form_fields (form_id, field_type, label_id, label_en, placeholder_id, placeholder_en, options, is_required, display_order, condition_field_id, condition_operator, condition_value)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          INSERT INTO form_fields (form_id, field_type, label_id, label_en, placeholder_id, placeholder_en, options, is_required, display_order, condition_field_id, condition_operator, condition_value, validation_rules)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `).run(id, f.field_type, f.label_id, f.label_en || f.label_id, f.placeholder_id || null, f.placeholder_en || null,
           f.options ? JSON.stringify(f.options) : null, f.is_required ? 1 : 0, i,
-          null, null, null);
+          null, null, null,
+          f.field_type === 'file' ? JSON.stringify({ allowed: ['image', 'video', 'both'].includes(f.file_allowed) ? f.file_allowed : 'both', max_size_mb: Math.min(Math.max(parseInt(f.max_size_mb) || 20, 1), 30) }) : null);
         insertedIds.push(Number(ins.lastInsertRowid));
       }
 
@@ -193,9 +195,16 @@ router.get('/:id/responses', authenticateToken, requireAdmin, async (req, res) =
     const fields = await db.prepare('SELECT id, label_id, label_en, field_type FROM form_fields WHERE form_id = ? ORDER BY display_order').all(id);
     
     for (const r of responses) {
-      const answers = await db.prepare('SELECT field_id, answer_text FROM form_answers WHERE response_id = ?').all(r.id);
+      const answers = await db.prepare('SELECT field_id, answer_text, answer_file FROM form_answers WHERE response_id = ?').all(r.id);
       r.answers = {};
-      answers.forEach(a => { r.answers[a.field_id] = a.answer_text; });
+      r.answer_files = {};
+      answers.forEach(a => {
+        r.answers[a.field_id] = a.answer_text;
+        // Metadata file (JSON di answer_file) untuk field upload
+        if (a.answer_file) {
+          try { r.answer_files[a.field_id] = JSON.parse(a.answer_file); } catch { /* abaikan */ }
+        }
+      });
     }
     
     res.json({ success: true, data: { responses, fields } });

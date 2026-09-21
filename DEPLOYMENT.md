@@ -70,6 +70,32 @@ INSERT INTO users (username, password_hash, full_name, role)
 VALUES ('admin', '<bcrypt-hash>', 'Administrator', 'admin');
 ```
 
+### Step 2c: Setup Google Drive (upload file foto/video di form)
+
+**Ringkasan:** file dari form diunggah browser langsung ke Apps Script Web App
+(berjalan atas akun Google pemilik folder), sehingga tidak terkena limit body
+4,5MB serverless Vercel. Backend hanya memvalidasi + menerbitkan tiket HMAC +
+memverifikasi hasilnya via service account.
+
+1. Ikuti langkah lengkap di header file `apps-script/Code.gs`
+   (deploy Web app: Execute as = Me, Access = Anyone).
+2. Isi Script Properties di Apps Script:
+   - `ROOT_FOLDER_ID` = ID folder Google Drive tujuan
+   - `UPLOAD_SECRET` = sama dengan `APPS_SCRIPT_SECRET`
+3. Tambahkan Environment Variables di Vercel:
+
+```
+APPS_SCRIPT_UPLOAD_URL=<Web app URL hasil deploy Apps Script>
+APPS_SCRIPT_SECRET=<secret yang sama dengan UPLOAD_SECRET>
+GOOGLE_SERVICE_ACCOUNT_EMAIL=<client_email dari file JSON service account>
+GOOGLE_PRIVATE_KEY=<nilai private_key dari JSON, paste utuh dengan \n>
+GOOGLE_DRIVE_FOLDER_ID=<ID folder Drive tujuan>
+```
+
+4. Di form builder (admin), pilih tipe pertanyaan **"Upload File (Foto/Video)"**
+   untuk mengatur jenis file (Foto & Video / Foto saja / Video saja) dan ukuran
+   maksimal (MB). Sub-folder per nama pertanyaan dibuat otomatis di Drive.
+
 ---
 
 ## 🔧 Development Lokal

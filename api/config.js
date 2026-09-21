@@ -31,6 +31,10 @@ const config = {
   allowedExtensions: ['.jpg', '.jpeg', '.png', '.webp'],
   uploadPath: path.join(__dirname, 'uploads'),
   
+  // Upload file form -> Google Drive via jembatan Apps Script
+  appsScriptUploadUrl: process.env.APPS_SCRIPT_UPLOAD_URL || '',
+  appsScriptSecret: process.env.APPS_SCRIPT_SECRET || '',
+  
   // Database
   dbPath: path.join(__dirname, 'database', 'pkag-event.db'),
   

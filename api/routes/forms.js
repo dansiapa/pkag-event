@@ -30,17 +30,15 @@ router.get('/:slug', async (req, res) => {
       return res.status(403).json({ success: false, message: 'Form has closed' });
     }
     
-    const fields = await db.prepare(`
-      SELECT * FROM form_fields WHERE form_id = ? ORDER BY display_order ASC
-    `).all(form.id);
-    
-    const parsedFields = fields.map(f => ({
-      ...f,
-      options: f.options ? JSON.parse(f.options) : null,
-      validation_rules: f.validation_rules ? JSON.parse(f.validation_rules) : null
-    }));
-    
-    res.json({ success: true, data: { ...form, fields: parsedFields } });
+  const fields = await db.prepare('SELECT * FROM form_fields WHERE form_id = ? ORDER BY display_order ASC').all(form.id);
+  
+  const parsedFields = fields.map(f => ({
+    ...f,
+    options: f.options ? JSON.parse(f.options) : null,
+    validation_rules: f.validation_rules ? JSON.parse(f.validation_rules) : null
+  }));
+  
+  res.json({ success: true, data: { ...form, fields: parsedFields } });
   } catch (err) {
     console.error('Form fetch error:', err);
     res.status(500).json({ success: false, message: 'Server error' });
@@ -148,6 +146,16 @@ router.post('/:slug/submit', sanitizeAll, async (req, res) => {
       if (!visibleIds.has(String(field.id))) continue;
       const answer = answers?.[field.id];
       if (answer !== undefined && answer !== null) {
+        // Field upload: metadata file (hasil verifikasi /complete) disimpan
+        // ke kolom answer_file; nama file sebagai ringkasan di answer_text.
+        if (field.field_type === 'file') {
+          const meta = (typeof answer === 'object' && answer?.drive_file_id) ? answer : null;
+          if (meta) {
+            await db.prepare('INSERT INTO form_answers (response_id, field_id, answer_text, answer_file) VALUES (?, ?, ?, ?)')
+              .run(responseId, field.id, String(meta.name || 'file'), JSON.stringify(meta));
+          }
+          continue;
+        }
         const answerText = typeof answer === 'object' ? JSON.stringify(answer) : String(answer);
         await db.prepare('INSERT INTO form_answers (response_id, field_id, answer_text) VALUES (?, ?, ?)').run(responseId, field.id, answerText);
       }

@@ -18,6 +18,7 @@ import settingsRoutes from './routes/settings.js';
 import usersRoutes from './routes/users.js';
 import formsRoutes from './routes/forms.js';
 import formsAdminRoutes from './routes/formsAdmin.js';
+import formUploadsRoutes from './routes/formUploads.js';
 
 const app = express();
 
@@ -84,6 +85,9 @@ app.use('/api/registrations', registrationsRoutes);
 app.use('/api/checkin', checkinRoutes);
 app.use('/api/settings', settingsRoutes);
 app.use('/api/users', usersRoutes);
+// Upload file form harus terpasang SEBELUM router '/api/forms' lain
+// agar tidak tertangkap pola '/:slug'.
+app.use('/api/forms/uploads', formUploadsRoutes);
 app.use('/api/forms', formsAdminRoutes);
 app.use('/api/forms', formsRoutes);
 

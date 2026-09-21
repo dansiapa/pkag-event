@@ -4,6 +4,7 @@ import { CheckCircleIcon, AlertCircleIcon } from '../../components/icons';
 import { Card, Button, Input, Loading, toast } from '../../components/ui';
 import { useLanguageStore } from '../../hooks/useLanguage';
 import api from '../../utils/api';
+import { compressImage } from '../../utils/imageCompressor';
 
 export default function FormPage() {
   const { slug } = useParams();
@@ -16,6 +17,10 @@ export default function FormPage() {
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState(null);
   const [answers, setAnswers] = useState({});
+  // File yang dipilih per field upload (belum terunggah — diunggah saat submit)
+  const [pendingFiles, setPendingFiles] = useState({});
+  // Progres upload per field (0-100)
+  const [uploadProgress, setUploadProgress] = useState({});
 
   useEffect(() => {
     api.get(`/forms/${slug}`)
@@ -31,6 +36,51 @@ export default function FormPage() {
   };
 
   const updateAnswer = (fieldId, value) => setAnswers(prev => ({ ...prev, [fieldId]: value }));
+
+  const handlePickFile = async (field, file) => {
+    // Validasi cepat di sisi klien (tipe & ukuran), final tetap divalidasi backend
+    const rules = field.validation_rules || {};
+    const allowed = rules.allowed || 'both';
+    const isImage = file.type.startsWith('image/');
+    const isVideo = file.type.startsWith('video/');
+    const okMime = allowed === 'image' ? isImage : allowed === 'video' ? isVideo : (isImage || isVideo);
+    if (!okMime) {
+      toast.error(t('File harus berupa ' + (allowed === 'image' ? 'foto' : allowed === 'video' ? 'video' : 'foto/video'),
+        'File must be ' + (allowed === 'image' ? 'an image' : allowed === 'video' ? 'a video' : 'an image or video')));
+      return;
+    }
+    const maxMb = rules.max_size_mb || 20;
+
+    // Foto > 1MB dikompres dulu (pola sama dengan fitur Galeri):
+    // resize ke maks 1920x1080 + kualitas menurun bertahap sampai <= 4MB
+    let fileToUpload = file;
+    if (isImage && file.size > 1024 * 1024) {
+      try {
+        const compressedBlob = await compressImage(file, {
+          maxWidth: 1920,
+          maxHeight: 1080,
+          quality: 0.85,
+          maxSizeMB: 4,
+        });
+        fileToUpload = new File([compressedBlob], file.name, { type: compressedBlob.type || 'image/jpeg' });
+      } catch {
+        // Gagal kompres: lanjut dengan file asli (validasi ukuran backend tetap jalan)
+        fileToUpload = file;
+      }
+    }
+
+    if (fileToUpload.size > maxMb * 1024 * 1024) {
+      toast.error(t(`Ukuran file maksimal ${maxMb}MB`, `Maximum file size is ${maxMb}MB`));
+      return;
+    }
+    setPendingFiles(prev => ({ ...prev, [field.id]: fileToUpload }));
+  };
+
+  const handleRemoveFile = (fieldId) => setPendingFiles(prev => {
+    const next = { ...prev };
+    delete next[fieldId];
+    return next;
+  });
 
   const handleCheckbox = (fieldId, option, checked) => {
     setAnswers(prev => {
@@ -112,6 +162,7 @@ export default function FormPage() {
     // Validasi required hanya untuk field yang benar-benar terlihat
     const missing = visibleFields.find(f => {
       if (!f.is_required || f.field_type === 'heading' || f.field_type === 'paragraph') return false;
+      if (f.field_type === 'file') return !pendingFiles[f.id];
       const v = answers[f.id];
       if (Array.isArray(v)) return v.length === 0;
       return v === undefined || v === null || String(v).trim() === '';
@@ -121,19 +172,40 @@ export default function FormPage() {
       return;
     }
 
-    // Kirim jawaban field yang terlihat saja
-    const payload = {};
-    Object.entries(answers).forEach(([id, v]) => {
-      if (!isVisible({ id })) return;
-      if (Array.isArray(v) ? v.length : String(v ?? '').trim() !== '') payload[id] = v;
-    });
-
     setSubmitting(true);
     try {
+      // 1. Unggah semua file field upload (langsung ke Drive via jembatan)
+      const fileAnswers = {};
+      for (const f of visibleFields) {
+        if (f.field_type !== 'file') continue;
+        const file = pendingFiles[f.id];
+        if (!file) continue;
+        const run = uploadFormFile({
+          slug,
+          field: f,
+          file,
+          onProgress: (p) => setUploadProgress(prev => ({ ...prev, [f.id]: p })),
+        });
+        fileAnswers[f.id] = await run();
+      }
+
+      // 2. Kumpulkan jawaban teks field yang terlihat saja
+      const payload = {};
+      Object.entries(answers).forEach(([id, v]) => {
+        if (!isVisible({ id })) return;
+        if (Array.isArray(v) ? v.length : String(v ?? '').trim() !== '') payload[id] = v;
+      });
+      // 3. Tambahkan metadata file sebagai jawaban
+      Object.entries(fileAnswers).forEach(([id, meta]) => { payload[id] = meta; });
+
       await api.post(`/forms/${slug}/submit`, { answers: payload });
       setSubmitted(true);
-    } catch (err) { toast.error(err.response?.data?.message || 'Failed'); }
-    finally { setSubmitting(false); }
+    } catch (err) {
+      toast.error(err.response?.data?.message || err.message || 'Failed');
+    } finally {
+      setSubmitting(false);
+      setUploadProgress({});
+    }
   };
 
   if (loading) return <div className="min-h-screen flex items-center justify-center"><Loading size="lg" /></div>;
@@ -164,7 +236,19 @@ export default function FormPage() {
           {form.description_id && <p className="text-gray-500 mb-6">{t(form.description_id, form.description_en)}</p>}
           <form onSubmit={handleSubmit} className="space-y-4">
             {visibleFields.map(field => (
-              <FieldRenderer key={field.id} field={field} value={answers[field.id]} onChange={updateAnswer} onCheckbox={handleCheckbox} t={t} />
+              <FieldRenderer
+                key={field.id}
+                field={field}
+                value={answers[field.id]}
+                onChange={updateAnswer}
+                onCheckbox={handleCheckbox}
+                t={t}
+                slug={slug}
+                pendingFile={pendingFiles[field.id]}
+                onPickFile={(file) => handlePickFile(field, file)}
+                onRemoveFile={() => handleRemoveFile(field.id)}
+                uploadingProgress={uploadProgress[field.id]}
+              />
             ))}
             <Button type="submit" className="w-full" loading={submitting}>{t('Kirim', 'Submit')}</Button>
           </form>
@@ -174,12 +258,136 @@ export default function FormPage() {
   );
 }
 
-function FieldRenderer({ field, value, onChange, onCheckbox, t }) {
+/**
+ * FileUploadField
+ * Field upload foto/video untuk form publik.
+ * Alur (dirancang agar file TIDAK melewati server API yang dibatasi 4,5MB):
+ *   1. Saat submit, minta tiket upload ke backend  -> POST /forms/uploads/init
+ *   2. Browser mengunggah file (base64) LANGSUNG ke Apps Script Web App
+ *      yang menyimpannya ke Google Drive (sub-folder per nama pertanyaan)
+ *   3. Verifikasi via backend                      -> POST /forms/uploads/complete
+ *   4. Metadata file dikirim sebagai jawaban field
+ */
+export function uploadFormFile({ slug, field, file, onProgress }) {
+  const init = async () => {
+    const r = await api.post('/forms/uploads/init', {
+      form_slug: slug,
+      field_id: field.id,
+      file_name: file.name,
+      mime_type: file.type || 'application/octet-stream',
+      size_bytes: file.size,
+    });
+    return r.data.data;
+  };
+
+  const putToBridge = (uploadUrl, ticket) => new Promise((resolve, reject) => {
+    const toBase64 = (f) => new Promise((res, rej) => {
+      const reader = new FileReader();
+      reader.onload = () => res(String(reader.result).split(',')[1] || '');
+      reader.onerror = () => rej(new Error('Gagal membaca file'));
+      reader.readAsDataURL(f);
+    });
+
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', uploadUrl);
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable && onProgress) onProgress(Math.round((e.loaded / e.total) * 90));
+    };
+    xhr.onload = async () => {
+      try {
+        const ct = xhr.getResponseHeader('Content-Type') || '';
+        const bodyText = ct.includes('json') ? xhr.responseText
+          : String(xhr.responseText).replace(/^[\s\S]*?(?=\{)/, ''); // buang padding JSONP
+        const data = JSON.parse(bodyText);
+        if (!data.ok) return reject(new Error(data.error || 'Upload ke Drive gagal'));
+        resolve(data);
+      } catch (err) {
+        reject(new Error('Respons tidak valid dari layanan upload'));
+      }
+    };
+    xhr.onerror = () => reject(new Error('Koneksi ke layanan upload gagal'));
+    toBase64(file).then((b64) => {
+      const fd = new FormData();
+      fd.append('ticket', ticket);
+      fd.append('file_b64', b64);
+      xhr.send(fd);
+    }).catch(reject);
+  });
+
+  const complete = async (driveFileId) => {
+    const r = await api.post('/forms/uploads/complete', {
+      form_slug: slug,
+      field_id: field.id,
+      drive_file_id: driveFileId,
+    });
+    return r.data.data;
+  };
+
+  return async () => {
+    if (onProgress) onProgress(2);
+    const initd = await init();
+    if (onProgress) onProgress(8);
+    const uploaded = await putToBridge(initd.upload_url, initd.ticket);
+    if (onProgress) onProgress(96);
+    const meta = await complete(uploaded.drive_file_id);
+    if (onProgress) onProgress(100);
+    return meta;
+  };
+}
+
+function FieldRenderer({ field, value, onChange, onCheckbox, t, uploadingProgress, pendingFile, onPickFile, slug }) {
   const label = t(field.label_id, field.label_en) + (field.is_required ? ' *' : '');
   const ph = t(field.placeholder_id, field.placeholder_en) || '';
   
   if (field.field_type === 'heading') return <h3 className="text-lg font-semibold pt-4">{t(field.label_id, field.label_en)}</h3>;
   if (field.field_type === 'paragraph') return <p className="text-gray-600">{t(field.label_id, field.label_en)}</p>;
+
+  // Field upload file (foto/video) — file diunggah saat tombol Kirim ditekan
+  if (field.field_type === 'file') {
+    const rules = field.validation_rules || {};
+    const allowed = rules.allowed || 'both';
+    const accept = allowed === 'image' ? 'image/*' : allowed === 'video' ? 'video/*' : 'image/*,video/*';
+    const maxMb = rules.max_size_mb || 20;
+    const progress = typeof uploadingProgress === 'number' ? uploadingProgress : null;
+    return (
+      <div>
+        <label className="block text-sm font-medium mb-1">
+          {label} <span className="text-gray-400 font-normal">({t(`maks ${maxMb}MB`, `max ${maxMb}MB`)})</span>
+        </label>
+        {pendingFile ? (
+          <div className="flex items-center justify-between gap-2 p-2 border rounded-lg bg-gray-50">
+            <span className="text-sm truncate">
+              {pendingFile.type.startsWith('video/') ? '🎬' : '🖼️'} {pendingFile.name}
+              <span className="text-gray-400 ml-1">({(pendingFile.size / 1024 / 1024).toFixed(1)} MB)</span>
+            </span>
+            {progress === null && (
+              <button type="button" onClick={onRemoveFile} className="text-red-500 hover:text-red-700 text-sm shrink-0">
+                ✕
+              </button>
+            )}
+          </div>
+        ) : (
+          <input
+            type="file"
+            accept={accept}
+            onChange={(e) => e.target.files?.[0] && onPickFile(e.target.files[0])}
+            required={field.is_required}
+            className="w-full text-sm border rounded-lg px-3 py-2 file:mr-3 file:py-1.5 file:px-3 file:rounded file:border-0 file:bg-[#002B5C] file:text-white"
+          />
+        )}
+        {progress !== null && (
+          <div className="mt-2">
+            <div className="h-2 bg-gray-200 rounded-full overflow-hidden">
+              <div className="h-full bg-[#002B5C] transition-all duration-200" style={{ width: `${progress}%` }} />
+            </div>
+            <p className="text-xs text-gray-500 mt-1">
+              {t(`Mengunggah ke Drive... ${progress}%`, `Uploading to Drive... ${progress}%`)}
+            </p>
+          </div>
+        )}
+      </div>
+    );
+  }
   
   if (field.field_type === 'textarea') return (
     <div><label className="block text-sm font-medium mb-1">{label}</label>
