@@ -124,16 +124,21 @@ export default function FormPage() {
         }
       }
 
-      // Video > 4MB dikompres dulu: file dikirim base64 ke jembatan Drive
-      // (naik ~37%) dan Apps Script membatasi body ±50MB — video asli dari HP
-      // (30-100MB) hampir selalu gagal tanpa kompresi ini.
-      if (isVideo && file.size > 4 * 1024 * 1024) {
-        setCompressInfo(prev => ({ ...prev, [field.id]: 'video' }));
+      // Video: hanya dikompres kalau perlu.
+      //  - ≤ 6MB  : upload apa adanya (video pendek biasanya sudah kecil → 0 detik tunggu)
+      //  - 6-25MB : TURBO mode (480p, ~800kbps) → proses & upload jauh lebih cepat
+      //  - > 25MB : mode standar (720p, ~1.2Mbps) agar kualitas tetap terjaga
+      // Catatan: base64 (+37%) harus tetap di bawah limit body Apps Script (50MB).
+      const VIDEO_SKIP_MB = 6;
+      const VIDEO_TURBO_MB = 25;
+      if (isVideo && file.size > VIDEO_SKIP_MB * 1024 * 1024) {
+        const turbo = file.size <= VIDEO_TURBO_MB * 1024 * 1024;
+        setCompressInfo(prev => ({ ...prev, [field.id]: turbo ? 'video-turbo' : 'video' }));
         try {
           const compressedBlob = await compressVideo(file, {
-            maxWidth: 1280,
-            maxHeight: 720,
-            videoBitsPerSecond: 1200000,
+            ...(turbo
+              ? { maxWidth: 854, maxHeight: 480, videoBitsPerSecond: 800000, playbackRate: 4 }
+              : { maxWidth: 1280, maxHeight: 720, videoBitsPerSecond: 1200000, playbackRate: 2 }),
             onProgress: (p) => setVideoProgress(prev => ({ ...prev, [field.id]: p })),
           });
           const baseName = file.name.replace(/\.[^.]+$/, '');
@@ -546,9 +551,11 @@ function FieldRenderer({ field, value, onChange, onCheckbox, t, uploadingProgres
         )}
         {compressInfo && (
           <p className="text-xs text-gray-500 mt-1 animate-pulse">
-            {compressInfo === 'video'
-              ? t(`Mengompres video... ${videoProgress || 0}%`, `Compressing video... ${videoProgress || 0}%`)
-              : t('Mengompres foto...', 'Compressing photo...')}
+            {compressInfo === 'video-turbo'
+              ? t(`Mengompres video (mode cepat)... ${videoProgress || 0}%`, `Compressing video (fast mode)... ${videoProgress || 0}%`)
+              : compressInfo === 'video'
+                ? t(`Mengompres video... ${videoProgress || 0}%`, `Compressing video... ${videoProgress || 0}%`)
+                : t('Mengompres foto...', 'Compressing photo...')}
           </p>
         )}
       </div>
