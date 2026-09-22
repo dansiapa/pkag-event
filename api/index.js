@@ -20,6 +20,9 @@ import usersRoutes from './routes/users.js';
 import formsRoutes from './routes/forms.js';
 import formsAdminRoutes from './routes/formsAdmin.js';
 import formUploadsRoutes from './routes/formUploads.js';
+// Modul absensi TERPISAH (tabel, login, dan JWT sendiri) — tidak mengganggu
+// route aplikasi event di atasnya.
+import absensiRoutes from './routes/absensi/index.js';
 
 const app = express();
 
@@ -95,6 +98,10 @@ app.use('/api/users', usersRoutes);
 app.use('/api/forms/uploads', formUploadsRoutes);
 app.use('/api/forms', formsAdminRoutes);
 app.use('/api/forms', formsRoutes);
+
+// Modul absensi (terpisah): tabel absensi_*, autentikasi JWT sendiri.
+// Dipasang sebelum router wildcard mana pun agar tidak tertutup pola lain.
+app.use('/api/absensi', absensiRoutes);
 
 // 404 handler
 app.use((req, res) => {

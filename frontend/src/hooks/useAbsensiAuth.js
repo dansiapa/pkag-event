@@ -1,0 +1,90 @@
+import { create } from 'zustand';
+import { persist } from 'zustand/middleware';
+import absensiApi, { ABSENSI_STORAGE_KEY } from '../utils/absensiApi';
+
+/**
+ * Store autentikasi modul ABSENSI — TERPISAH dari useAuthStore() aplikasi event.
+ *
+ * Konsekuensi yang diinginkan:
+ *  - Login admin/officer aplikasi event TIDAK memberi akses ke /absensi/*.
+ *  - Login akun absensi TIDAK memberi akses ke /admin/*.
+ *  - localStorage key berbeda: 'pkag-absensi-auth' vs 'pkag-auth'.
+ */
+export const useAbsensiAuthStore = create(
+  persist(
+    (set, get) => ({
+      user: null,
+      token: null,
+      refreshToken: null,
+      isAuthenticated: false,
+
+      login: async (username, password) => {
+        try {
+          const response = await absensiApi.post('/auth/login', { username, password });
+          if (response.data.success) {
+            const { user, accessToken, refreshToken } = response.data.data;
+            set({ user, token: accessToken, refreshToken, isAuthenticated: true });
+            absensiApi.defaults.headers.common['Authorization'] = `Bearer ${accessToken}`;
+            return { success: true, user };
+          }
+          return { success: false, message: response.data.message };
+        } catch (error) {
+          return {
+            success: false,
+            message: error.response?.data?.message || 'Login gagal. Periksa koneksi Anda.',
+            status: error.response?.status,
+          };
+        }
+      },
+
+      logout: async () => {
+        try {
+          await absensiApi.post('/auth/logout');
+        } catch { /* abaikan */ }
+        set({ user: null, token: null, refreshToken: null, isAuthenticated: false });
+        delete absensiApi.defaults.headers.common['Authorization'];
+      },
+
+      checkAuth: () => {
+        const token = get().token;
+        if (token) {
+          absensiApi.defaults.headers.common['Authorization'] = `Bearer ${token}`;
+          return true;
+        }
+        return false;
+      },
+
+      /** Sinkronkan data pengguna terbaru dari server. */
+      refreshMe: async () => {
+        try {
+          const res = await absensiApi.get('/auth/me');
+          if (res.data?.success) {
+            set({ user: res.data.data, isAuthenticated: true });
+            return res.data.data;
+          }
+        } catch { /* biarkan data lama */ }
+        return null;
+      },
+
+      /** Peran & helper akses UI. */
+      isAdmin: () => get().user?.role === 'admin',
+      isKoordinator: () => ['admin', 'koordinator'].includes(get().user?.role),
+      canAccessAdminArea: () => ['admin', 'koordinator'].includes(get().user?.role),
+    }),
+    {
+      name: ABSENSI_STORAGE_KEY,
+      partialize: (state) => ({
+        user: state.user,
+        token: state.token,
+        refreshToken: state.refreshToken,
+        isAuthenticated: state.isAuthenticated,
+      }),
+    }
+  )
+);
+
+// Pasang header sejak modul dimuat agar request pertama tidak 401
+const initialToken = useAbsensiAuthStore.getState().token;
+if (initialToken) {
+  absensiApi.defaults.headers.common['Authorization'] = `Bearer ${initialToken}`;
+}

@@ -1,0 +1,190 @@
+/**
+ * Koneksi & inisialisasi database modul ABSENSI.
+ *
+ * TERPISAH dari aplikasi event utama:
+ *  - Membuat client sendiri (opsional DB Turso terpisah via env ABSENSI_*).
+ *  - Bila env khusus absensi tidak ada, memakai kredensial Turso yang sama
+ *    tetapi HANYA mengelola tabel ber-prefix `absensi_` sehingga data
+ *    aplikasi event tidak pernah tersentuh.
+ *  - Inisialisasi hanya dijalankan saat ada request ke /api/absensi/*.
+ */
+
+import { createClient } from '@libsql/client';
+import bcrypt from 'bcryptjs';
+import { ABSENSI_SCHEMA } from './absensiSchema.js';
+import { wibDateTime, wibStamp } from '../utils/wib.js';
+
+const DEFAULT_TURSO_URL = 'libsql://pkag-event-dansiapa.aws-ap-northeast-1.turso.io';
+
+// Kredensial: utamakan env ABSENSI_* bila suatu saat DB dipisah total.
+const client = createClient({
+  url:
+    process.env.ABSENSI_TURSO_DATABASE_URL ||
+    process.env.TURSO_DATABASE_URL ||
+    DEFAULT_TURSO_URL,
+  authToken:
+    process.env.ABSENSI_TURSO_AUTH_TOKEN ||
+    process.env.TURSO_AUTH_TOKEN ||
+    '',
+});
+
+const absensiDb = {
+  prepare: (sql) => ({
+    run: async (...params) => {
+      try {
+        const result = await client.execute({ sql, args: params });
+        return { lastInsertRowid: Number(result.lastInsertRowid) || 0, changes: result.rowsAffected };
+      } catch (e) {
+        console.error('[ABSENSI] SQL run error:', e.message, sql);
+        throw e;
+      }
+    },
+    get: async (...params) => {
+      try {
+        const result = await client.execute({ sql, args: params });
+        return result.rows[0] || undefined;
+      } catch (e) {
+        console.error('[ABSENSI] SQL get error:', e.message, sql);
+        throw e;
+      }
+    },
+    all: async (...params) => {
+      try {
+        const result = await client.execute({ sql, args: params });
+        return result.rows;
+      } catch (e) {
+        console.error('[ABSENSI] SQL all error:', e.message, sql);
+        throw e;
+      }
+    },
+  }),
+  exec: async (sql) => {
+    await client.execute(sql);
+  },
+  execute: async (sql, params = []) => client.execute({ sql, args: params }),
+  batch: async (statements) => {
+    if (!statements || !statements.length) return [];
+    try {
+      const results = await client.batch(statements, 'write');
+      return results.map((r) => ({
+        lastInsertRowid: Number(r.lastInsertRowid) || 0,
+        changes: r.rowsAffected,
+      }));
+    } catch (e) {
+      console.error('[ABSENSI] SQL batch error:', e.message);
+      throw e;
+    }
+  },
+};
+
+/** Kode unik untuk titik absensi (dipakai sebagai isi barcode lokasi). */
+export function generatePointCode() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let out = '';
+  for (let i = 0; i < 8; i++) out += chars[Math.floor(Math.random() * chars.length)];
+  return `ABS-T-${out}`;
+}
+
+/** Username otomatis untuk anggota baru. */
+export function generateUsername(fullName, suffix = '') {
+  const base = String(fullName || 'anggota')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, '')
+    .trim()
+    .replace(/\s+/g, '.')
+    .slice(0, 24) || 'anggota';
+  return suffix ? `${base}${suffix}` : base;
+}
+
+/** Password acak yang mudah dibaca (dipakai saat import massal). */
+export function generatePassword(length = 8) {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
+  let out = '';
+  for (let i = 0; i < length; i++) out += chars[Math.floor(Math.random() * chars.length)];
+  return out;
+}
+
+let absensiInitialized = false;
+let absensiInitPromise = null;
+
+/**
+ * Buat tabel absensi bila belum ada + seed akun admin default.
+ * Aman dipanggil berkali-kali (dijalankan sekali per instance server).
+ */
+export async function initAbsensiDatabase() {
+  if (absensiInitialized) return;
+  if (absensiInitPromise) return absensiInitPromise;
+
+  absensiInitPromise = (async () => {
+    const statements = ABSENSI_SCHEMA
+      .replace(/--.*$/gm, '')
+      .split(/;[\s]*\n/)
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0);
+
+    for (const stmt of statements) {
+      try {
+        await client.execute(stmt);
+      } catch (e) {
+        if (!String(e.message || '').includes('already exists')) {
+          console.error('[ABSENSI] Schema error:', e.message);
+        }
+      }
+    }
+
+    // Migrasi ringan: pastikan kolom baru ada pada deployment lama
+    const migrations = [
+      'ALTER TABLE absensi_users ADD COLUMN must_change_password INTEGER DEFAULT 0',
+      'ALTER TABLE absensi_users ADD COLUMN member_type TEXT',
+      'ALTER TABLE absensi_users ADD COLUMN division TEXT',
+      'ALTER TABLE absensi_users ADD COLUMN company TEXT',
+      'ALTER TABLE absensi_users ADD COLUMN phone TEXT',
+      'ALTER TABLE absensi_records ADD COLUMN scan_count INTEGER DEFAULT 1',
+      'ALTER TABLE absensi_records ADD COLUMN device_info TEXT',
+      'ALTER TABLE absensi_points ADD COLUMN valid_from TEXT',
+      'ALTER TABLE absensi_points ADD COLUMN valid_until TEXT',
+    ];
+    for (const sql of migrations) {
+      try { await client.execute(sql); } catch { /* kolom sudah ada */ }
+    }
+
+    // Seed akun admin absensi default (hanya bila belum ada user sama sekali)
+    try {
+      const existing = await client.execute('SELECT COUNT(*) AS n FROM absensi_users');
+      const count = Number(existing.rows?.[0]?.n || 0);
+      if (!count) {
+        const username = process.env.ABSENSI_ADMIN_USERNAME || 'adminabsensi';
+        const password = process.env.ABSENSI_ADMIN_PASSWORD || 'Absensi2026!';
+        const hash = await bcrypt.hash(password, 12);
+        const now = wibStamp();
+        await client.execute({
+          sql: `INSERT INTO absensi_users
+                (username, password_hash, full_name, email, role, is_active, must_change_password, created_at, updated_at)
+                VALUES (?, ?, ?, ?, 'admin', 1, 1, ?, ?)`,
+          args: [username, hash, 'Administrator Absensi', null, now.datetime, now.datetime],
+        });
+        console.log(`[ABSENSI] Admin default dibuat: ${username} (wajib ganti password)`);
+      }
+    } catch (e) {
+      console.error('[ABSENSI] Seed admin error:', e.message);
+    }
+
+    absensiInitialized = true;
+    console.log(`[ABSENSI] Database siap (${wibDateTime()} WIB)`);
+  })();
+
+  return absensiInitPromise;
+}
+
+/** Middleware Express: pastikan tabel absensi siap sebelum route dijalankan. */
+export async function ensureAbsensiDb(req, res, next) {
+  try {
+    await initAbsensiDatabase();
+    next();
+  } catch (err) {
+    console.error('[ABSENSI] DB init error:', err);
+    res.status(500).json({ success: false, message: 'Database absensi error', error: err.message });
+  }
+}
+
+export default absensiDb;
