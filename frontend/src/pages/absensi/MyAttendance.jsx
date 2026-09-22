@@ -8,6 +8,7 @@ import { formatWib } from '../../utils/wib';
 
 export default function AbsensiMyAttendance() {
   const [records, setRecords] = useState([]);
+  const [summary, setSummary] = useState({ attended: 0, total_points: 0 });
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -16,7 +17,12 @@ export default function AbsensiMyAttendance() {
     setRefreshing(true);
     try {
       const res = await absensiApi.get('/attendance/me');
-      setRecords(res.data.data || []);
+      const payload = res.data.data || {};
+      setRecords(payload.records || []);
+      setSummary({
+        attended: payload.attended || 0,
+        total_points: payload.total_points || 0,
+      });
     } catch (err) {
       if (!silent) toast.error(err.response?.data?.message || 'Gagal memuat riwayat absensi');
     } finally {
@@ -58,6 +64,17 @@ export default function AbsensiMyAttendance() {
           </Card>
         ) : (
           <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-3">
+              <Card className="p-4 text-center">
+                <p className="text-2xl font-bold text-[#002B5C]">{summary.attended}</p>
+                <p className="text-xs text-gray-500">Titik sudah absen</p>
+              </Card>
+              <Card className="p-4 text-center">
+                <p className="text-2xl font-bold text-gray-900">{summary.total_points}</p>
+                <p className="text-xs text-gray-500">Total titik aktif</p>
+              </Card>
+            </div>
+
             {records.map((r) => (
               <Card key={r.id} className="p-4 flex items-center gap-3">
                 <div className="w-11 h-11 rounded-lg bg-green-100 flex items-center justify-center flex-shrink-0">

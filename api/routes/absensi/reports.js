@@ -169,31 +169,33 @@ router.get('/absent', authenticateAbsensi, requireAbsensiKoordinator, async (req
     const pointId = parseInt(req.query.point_id, 10) || 0;
     const date = String(req.query.date || '').trim() || wibStamp().date;
 
-    if (!pointId) {
-      return res.status(400).json({ success: false, message: 'Pilih titik absensi terlebih dahulu' });
+    let point = null;
+    if (pointId) {
+      point = await absensiDb.prepare('SELECT * FROM absensi_points WHERE id = ?').get(pointId);
+      if (!point) return res.status(404).json({ success: false, message: 'Titik absensi tidak ditemukan' });
     }
 
-    const point = await absensiDb.prepare('SELECT * FROM absensi_points WHERE id = ?').get(pointId);
-    if (!point) return res.status(404).json({ success: false, message: 'Titik absensi tidak ditemukan' });
-
+    // Anggota aktif yang BELUM absen pada tanggal `date`
+    // (di titik tertentu bila point_id diberikan, atau di titik mana pun bila tidak).
     const rows = await absensiDb.prepare(`
       SELECT u.id, u.full_name, u.username, u.email, u.phone, u.division, u.company, u.member_type
       FROM absensi_users u
       WHERE u.role = 'anggota' AND u.is_active = 1
         AND NOT EXISTS (
           SELECT 1 FROM absensi_records r
-          WHERE r.user_id = u.id AND r.point_id = ? AND r.scan_date = ?
+          WHERE r.user_id = u.id AND r.scan_date = ?
+            ${pointId ? 'AND r.point_id = ?' : ''}
         )
       ORDER BY u.full_name ASC
-    `).all(pointId, date);
+    `).all(...(pointId ? [date, pointId] : [date]));
 
     res.json({
       success: true,
-      data: {
-        point: { id: point.id, name: point.name, code: point.code, location: point.location },
+      data: rows,
+      meta: {
+        point: point ? { id: point.id, name: point.name, code: point.code, location: point.location } : null,
         date,
         date_wib: `${date} WIB`,
-        members: rows,
         count: rows.length,
       },
       server_time: wibStamp(),
