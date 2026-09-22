@@ -1,13 +1,13 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Button, Card, Input, Select, Modal, Loading, toast } from '../../components/ui';
 import {
-  ClipboardListIcon, RefreshIcon, DownloadIcon, PlusIcon, SearchIcon, UsersIcon, XCircleIcon,
+  ClipboardListIcon, RefreshIcon, DownloadIcon, PlusIcon, SearchIcon, UsersIcon, XCircleIcon, CheckCircleIcon,
 } from '../../components/icons';
 import absensiApi from '../../utils/absensiApi';
 import { wibToday, formatWib } from '../../utils/wib';
 
 export default function AbsensiAttendance() {
-  const [tab, setTab] = useState('records'); // records | manual | matrix
+  const [tab, setTab] = useState('records');
   const [date, setDate] = useState(wibToday());
   const [points, setPoints] = useState([]);
   const [pointFilter, setPointFilter] = useState('');
@@ -18,15 +18,12 @@ export default function AbsensiAttendance() {
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
 
-  // Form manual entry
   const [manualOpen, setManualOpen] = useState(false);
   const [members, setMembers] = useState([]);
   const [memberSearch, setMemberSearch] = useState('');
   const [form, setForm] = useState({ user_id: '', point_id: '', note: '' });
   const [saving, setSaving] = useState(false);
   const [undoTarget, setUndoTarget] = useState(null);
-
-  // Matrix
   const [matrix, setMatrix] = useState(null);
 
   useEffect(() => {
@@ -75,7 +72,7 @@ export default function AbsensiAttendance() {
     } catch { /* abaikan */ }
   }, []);
 
-  const openManual = async () => {
+  const openManual = () => {
     setForm({ user_id: '', point_id: '', note: '' });
     setMemberSearch('');
     setManualOpen(true);
@@ -176,6 +173,24 @@ export default function AbsensiAttendance() {
           { key: 'matrix', label: 'Matriks' },
         ].map((t) => (
           <button
+            key={t.key}
+            onClick={() => setTab(t.key)}
+            className={`px-4 py-2 rounded-md text-sm font-medium transition-all ${
+              tab === t.key ? 'bg-white text-[#002B5C] shadow-sm' : 'text-gray-500 hover:text-gray-700'
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'records' && <RecordsTab />}
+      {tab === 'matrix' && <MatrixTab />}
+
+      <ManualModal />
+      <UndoModal />
+    </div>
+  );
 
   /** Tab daftar record kehadiran. */
   function RecordsTab() {
@@ -244,6 +259,28 @@ export default function AbsensiAttendance() {
                           title="Batalkan kehadiran"
                         >
                           <XCircleIcon className="w-4 h-4" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {pagination.total_pages > 1 && (
+            <div className="flex items-center justify-between px-4 py-3 border-t border-gray-100">
+              <span className="text-xs text-gray-500">Halaman {pagination.page} dari {pagination.total_pages}</span>
+              <div className="flex gap-2">
+                <Button variant="secondary" size="xs" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>Sebelumnya</Button>
+                <Button variant="secondary" size="xs" disabled={page >= pagination.total_pages} onClick={() => setPage((p) => p + 1)}>Berikutnya</Button>
+              </div>
+            </div>
+          )}
+        </Card>
+      </>
+    );
+  }
 
   /** Tab matriks anggota × titik. */
   function MatrixTab() {
@@ -296,6 +333,18 @@ export default function AbsensiAttendance() {
                         )}
                       </td>
                     );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="px-4 py-3 text-xs text-gray-400 border-t border-gray-100">
+          Matriks tanggal {date} WIB — anggota × titik absensi
+        </p>
+      </Card>
+    );
+  }
 
   /** Modal pencatatan manual oleh koordinator. */
   function ManualModal() {
@@ -348,9 +397,7 @@ export default function AbsensiAttendance() {
               onChange={(e) => setForm({ ...form, note: e.target.value })}
             />
           </div>
-          <p className="text-xs text-gray-400">
-            Waktu dicatat otomatis memakai jam WIB saat ini.
-          </p>
+          <p className="text-xs text-gray-400">Waktu dicatat otomatis memakai jam WIB saat ini.</p>
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" variant="secondary" onClick={() => setManualOpen(false)}>Batal</Button>
             <Button type="submit" loading={saving}>Catat</Button>
@@ -366,7 +413,8 @@ export default function AbsensiAttendance() {
       <Modal isOpen={!!undoTarget} onClose={() => setUndoTarget(null)} title="Batalkan Kehadiran" size="sm">
         <p className="text-sm text-gray-600">
           Batalkan kehadiran <strong>{undoTarget?.full_name}</strong> di titik{' '}
-          <strong>{undoTarget?.point_name}</strong> ({formatWib(undoTarget?.scanned_at, 'time')})?
+          <strong>{undoTarget?.point_name}</strong>
+          {undoTarget?.scanned_at ? ` (${formatWib(undoTarget.scanned_at, 'time')})` : ''}?
         </p>
         <div className="flex justify-end gap-2 mt-4">
           <Button variant="secondary" onClick={() => setUndoTarget(null)}>Batal</Button>
@@ -376,59 +424,4 @@ export default function AbsensiAttendance() {
     );
   }
 }
-
-                  })}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <p className="px-4 py-3 text-xs text-gray-400 border-t border-gray-100">
-          Matriks tanggal {date} WIB — menampilkan anggota × titik absensi
-        </p>
-      </Card>
-    );
-  }
-
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          {pagination.total_pages > 1 && (
-            <div className="flex items-center justify-between px-4 py-3 border-t border-gray-100">
-              <span className="text-xs text-gray-500">Halaman {pagination.page} dari {pagination.total_pages}</span>
-              <div className="flex gap-2">
-                <Button variant="secondary" size="xs" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>Sebelumnya</Button>
-                <Button variant="secondary" size="xs" disabled={page >= pagination.total_pages} onClick={() => setPage((p) => p + 1)}>Berikutnya</Button>
-              </div>
-            </div>
-          )}
-        </Card>
-      </>
-    );
-  }
-
-            key={t.key}
-            onClick={() => setTab(t.key)}
-            className={`px-4 py-2 rounded-md text-sm font-medium transition-all ${
-              tab === t.key ? 'bg-white text-[#002B5C] shadow-sm' : 'text-gray-500 hover:text-gray-700'
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
-
-      {tab === 'records' && <RecordsTab />}
-      {tab === 'matrix' && <MatrixTab />}
-
-      <ManualModal />
-      <UndoModal />
-    </div>
-  );
 

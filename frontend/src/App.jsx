@@ -2,6 +2,7 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { useEffect } from 'react';
 import { ToastContainer } from './components/ui';
 import { useAuthStore } from './hooks/useAuth';
+import { useAbsensiAuthStore } from './hooks/useAbsensiAuth';
 
 // Public pages
 import Landing from './pages/public/Landing';
@@ -27,6 +28,40 @@ import FormResponses from './pages/admin/FormResponses';
 
 // Officer pages
 import Scanner from './pages/officer/Scanner';
+
+// Absensi pages (modul terpisah — auth & layout sendiri)
+import AbsensiLogin from './pages/absensi/Login';
+import AbsensiLayout from './pages/absensi/Layout';
+import AbsensiDashboard from './pages/absensi/Dashboard';
+import AbsensiScan from './pages/absensi/Scan';
+import AbsensiMyAttendance from './pages/absensi/MyAttendance';
+import AbsensiMembers from './pages/absensi/Members';
+import AbsensiPoints from './pages/absensi/Points';
+import AbsensiAttendance from './pages/absensi/Attendance';
+import AbsensiReports from './pages/absensi/Reports';
+import AbsensiUsers from './pages/absensi/Users';
+
+// Guard modul absensi — terpisah dari auth aplikasi event
+function AbsensiProtected({ children, roles = ['admin', 'koordinator', 'anggota'] }) {
+  const { isAuthenticated, user, checkAuth } = useAbsensiAuthStore();
+
+  useEffect(() => { checkAuth(); }, []);
+
+  if (!isAuthenticated) return <Navigate to="/absensi/login" replace />;
+  if (!roles.includes(user?.role || 'anggota')) return <Navigate to="/absensi/scan" replace />;
+
+  return children;
+}
+
+// Guard halaman admin/koordinator absensi (layout dengan sidebar)
+function AbsensiStaff({ children }) {
+  return (
+    <AbsensiProtected roles={['admin', 'koordinator']}>
+      <AbsensiLayout>{children}</AbsensiLayout>
+    </AbsensiProtected>
+  );
+}
+
 
 // Protected Route
 function ProtectedRoute({ children, requireAdmin = false }) {
@@ -69,6 +104,18 @@ export default function App() {
         
         {/* Officer Routes */}
         <Route path="/officer/scanner" element={<ProtectedRoute><Scanner /></ProtectedRoute>} />
+
+        {/* ===== Modul ABSENSI (terpisah — auth sendiri) ===== */}
+        <Route path="/absensi/login" element={<AbsensiLogin />} />
+        <Route path="/absensi/scan" element={<AbsensiProtected><AbsensiScan /></AbsensiProtected>} />
+        <Route path="/absensi/saya" element={<AbsensiProtected><AbsensiMyAttendance /></AbsensiProtected>} />
+
+        <Route path="/absensi" element={<AbsensiStaff><AbsensiDashboard /></AbsensiStaff>} />
+        <Route path="/absensi/members" element={<AbsensiStaff><AbsensiMembers /></AbsensiStaff>} />
+        <Route path="/absensi/points" element={<AbsensiStaff><AbsensiPoints /></AbsensiStaff>} />
+        <Route path="/absensi/attendance" element={<AbsensiStaff><AbsensiAttendance /></AbsensiStaff>} />
+        <Route path="/absensi/reports" element={<AbsensiStaff><AbsensiReports /></AbsensiStaff>} />
+        <Route path="/absensi/users" element={<AbsensiProtected roles={['admin']}><AbsensiLayout><AbsensiUsers /></AbsensiLayout></AbsensiProtected>} />
         
         {/* 404 */}
         <Route path="*" element={<Navigate to="/" replace />} />
