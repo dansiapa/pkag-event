@@ -286,10 +286,14 @@ export default function FormPage() {
       for (const f of visibleFields) {
         if (f.field_type !== 'file') continue;
         const file = pendingFiles[f.id];
-        if (!file) continue;
+        // Guard: lewati field tanpa file valid — validasi required di atas
+        // sudah mencegah field wajib lolos, dan required non-wajib tanpa file
+        // memang tidak perlu diunggah.
+        if (!file || typeof file.name !== 'string' || typeof file.size !== 'number') continue;
         const run = uploadFormFile({
           slug,
           field: f,
+          file: file,
           // Prefix nama file = jawaban KOLOM PERTAMA form (nama responden
           // otomatis ikut tercantum di nama file Drive)
           respondentName: findRespondentName(),
@@ -384,11 +388,15 @@ export default function FormPage() {
 const ANSWERABLE_TYPES = ['text', 'textarea', 'email', 'number', 'date', 'select', 'radio', 'checkbox', 'rating', 'file'];
 export function uploadFormFile({ slug, field, file, respondentName, onProgress }) {
   const init = async () => {
+    // Guard: file tidak boleh undefined (mis. dihapus user saat upload berjalan)
+    if (!file || typeof file.name !== 'string' || typeof file.size !== 'number') {
+      throw new Error('File tidak valid atau sudah dihapus. Pilih ulang file-nya.');
+    }
     // Prefix nama responden = jawaban kolom pertama form.
     // Prefix dipasang DI SINI (backend) agar nama file di Drive sudah benar
     // sejak awal, dan file besar tidak perlu dikirim ulang.
     const prefix = String(respondentName || '').replace(/\s+/g, '_').slice(0, 60);
-    const finalName = prefix ? `${prefix}_${file.name}` : file.name;
+    const finalName = prefix ? `${prefix}_${file.name}` : (file.name || 'file');
     const r = await api.post('/forms/uploads/init', {
       form_slug: slug,
       field_id: field.id,
