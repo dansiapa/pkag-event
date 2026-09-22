@@ -4,6 +4,7 @@ import { CheckCircleIcon, AlertCircleIcon } from '../../components/icons';
 import { Card, Button, Input, Loading, toast } from '../../components/ui';
 import { useLanguageStore } from '../../hooks/useLanguage';
 import api from '../../utils/api';
+import { compressVideo } from '../../utils/videoCompressor';
 
 export default function FormPage() {
   const { slug } = useParams();
@@ -20,8 +21,10 @@ export default function FormPage() {
   const [pendingFiles, setPendingFiles] = useState({});
   // Progres upload per field (0-100)
   const [uploadProgress, setUploadProgress] = useState({});
-  // Status "sedang mengompres" per field (agar UI tidak terasa mati)
-  const [compressing, setCompressing] = useState({});
+  // Status proses file per field: null | 'foto' | 'video'
+  const [compressInfo, setCompressInfo] = useState({});
+  // Progres kompresi video per field (0-100)
+  const [videoProgress, setVideoProgress] = useState({});
 
   useEffect(() => {
     api.get(`/forms/${slug}`)
@@ -109,7 +112,7 @@ export default function FormPage() {
       // Foto > 1MB dikompres dulu (pola sama dengan fitur Galeri)
       let fileToUpload = file;
       if (isImage && file.size > 1024 * 1024) {
-        setCompressing(prev => ({ ...prev, [field.id]: true }));
+        setCompressInfo(prev => ({ ...prev, [field.id]: 'foto' }));
         try {
           const compressedBlob = await compressForForm(file);
           fileToUpload = new File([compressedBlob], file.name, { type: compressedBlob.type || 'image/jpeg' });
@@ -117,18 +120,47 @@ export default function FormPage() {
           // Gagal kompres: lanjut dengan file asli (validasi ukuran backend tetap jalan)
           fileToUpload = file;
         } finally {
-          setCompressing(prev => ({ ...prev, [field.id]: false }));
+          setCompressInfo(prev => ({ ...prev, [field.id]: null }));
         }
       }
 
-      if (fileToUpload.size > maxMb * 1024 * 1024) {
-        toast.error(t(`Ukuran file maksimal ${maxMb}MB`, `Maximum file size is ${maxMb}MB`));
+      // Video > 4MB dikompres dulu: file dikirim base64 ke jembatan Drive
+      // (naik ~37%) dan Apps Script membatasi body ±50MB — video asli dari HP
+      // (30-100MB) hampir selalu gagal tanpa kompresi ini.
+      if (isVideo && file.size > 4 * 1024 * 1024) {
+        setCompressInfo(prev => ({ ...prev, [field.id]: 'video' }));
+        try {
+          const compressedBlob = await compressVideo(file, {
+            maxWidth: 1280,
+            maxHeight: 720,
+            videoBitsPerSecond: 1200000,
+            onProgress: (p) => setVideoProgress(prev => ({ ...prev, [field.id]: p })),
+          });
+          const baseName = file.name.replace(/\.[^.]+$/, '');
+          fileToUpload = new File([compressedBlob], `${baseName}.webm`, { type: 'video/webm' });
+        } catch (e) {
+          // Browser tidak mendukung / gagal kompres: pakai video asli,
+          // batas ukuran di bawah tetap melindungi dari kegagalan upload.
+          fileToUpload = file;
+        } finally {
+          setCompressInfo(prev => ({ ...prev, [field.id]: null }));
+          setVideoProgress(prev => ({ ...prev, [field.id]: null }));
+        }
+      }
+
+      // Batas aman: base64 (+37%) harus tetap di bawah limit body Apps Script (50MB)
+      const hardLimitMb = Math.min(maxMb, 25);
+      if (fileToUpload.size > hardLimitMb * 1024 * 1024) {
+        toast.error(t(
+          `File terlalu besar (${(fileToUpload.size / 1024 / 1024).toFixed(0)}MB). Maksimal ${hardLimitMb}MB — coba video yang lebih pendek.`,
+          `File too large (${(fileToUpload.size / 1024 / 1024).toFixed(0)}MB). Max ${hardLimitMb}MB — try a shorter video.`
+        ));
         return;
       }
       setPendingFiles(prev => ({ ...prev, [field.id]: fileToUpload }));
     } catch (err) {
       // Apa pun yang salah, JANGAN biarkan halaman mati — tampilkan pesan saja
-      setCompressing(prev => ({ ...prev, [field.id]: false }));
+      setCompressInfo(prev => ({ ...prev, [field.id]: null }));
       toast.error(t('Gagal memproses file, coba file lain', 'Failed to process file, try another one'));
     }
   };
@@ -320,7 +352,8 @@ export default function FormPage() {
                 onPickFile={(file) => handlePickFile(field, file)}
                 onRemoveFile={() => handleRemoveFile(field.id)}
                 uploadingProgress={uploadProgress[field.id]}
-                compressing={!!compressing[field.id]}
+                compressInfo={compressInfo[field.id]}
+                videoProgress={videoProgress[field.id]}
               />
             ))}
             <Button type="submit" className="w-full" loading={submitting}>{t('Kirim', 'Submit')}</Button>
@@ -461,7 +494,7 @@ export function uploadFormFile({ slug, field, file, respondentName, onProgress }
   };
 }
 
-function FieldRenderer({ field, value, onChange, onCheckbox, t, uploadingProgress, pendingFile, onPickFile, onRemoveFile, compressing }) {
+function FieldRenderer({ field, value, onChange, onCheckbox, t, uploadingProgress, pendingFile, onPickFile, onRemoveFile, compressInfo, videoProgress }) {
   const label = t(field.label_id, field.label_en) + (field.is_required ? ' *' : '');
   const ph = t(field.placeholder_id, field.placeholder_en) || '';
   
@@ -511,9 +544,11 @@ function FieldRenderer({ field, value, onChange, onCheckbox, t, uploadingProgres
             </p>
           </div>
         )}
-        {compressing && (
+        {compressInfo && (
           <p className="text-xs text-gray-500 mt-1 animate-pulse">
-            {t('Mengompres foto...', 'Compressing photo...')}
+            {compressInfo === 'video'
+              ? t(`Mengompres video... ${videoProgress || 0}%`, `Compressing video... ${videoProgress || 0}%`)
+              : t('Mengompres foto...', 'Compressing photo...')}
           </p>
         )}
       </div>
