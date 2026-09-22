@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboardIcon, UsersIcon, MapPinIcon, ClipboardListIcon,
   BarChartIcon, ShieldIcon, QrCodeIcon, LogOutIcon, MenuIcon, XIcon, ScanLineIcon,
@@ -23,7 +23,7 @@ const roleDisplay = {
   anggota: 'Anggota',
 };
 
-export default function AbsensiLayout() {
+export default function AbsensiLayout({ children }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [clock, setClock] = useState(wibNowTime());
   const location = useLocation();
@@ -118,7 +118,7 @@ export default function AbsensiLayout() {
 
       <main className="lg:ml-64 pt-14 lg:pt-0 min-h-screen">
         <div className="p-4 lg:p-6">
-          <Outlet context={{ role }} />
+          {children}
         </div>
       </main>
     </div>
