@@ -26,6 +26,7 @@ const sanitizeFileName = (name) =>
 
 const isImageMime = (m) => /^image\//.test(m) && m !== 'image/svg+xml';
 const isVideoMime = (m) => /^video\//.test(m);
+const isVideoMp4Mime = (m) => /^video\/mp4$/i.test(m);
 
 /** Ambil form publik aktif (jendela waktu start/end dihormati). */
 async function getOpenForm(slug) {
@@ -66,10 +67,10 @@ router.post('/init', generalLimiter, async (req, res) => {
 
     const mime = String(mime_type || '').toLowerCase();
     const okMime = allowed === 'image' ? isImageMime(mime)
-      : allowed === 'video' ? isVideoMime(mime)
-      : (isImageMime(mime) || isVideoMime(mime));
+      : allowed === 'video' ? isVideoMp4Mime(mime)
+      : (isImageMime(mime) || isVideoMp4Mime(mime));
     if (!okMime) {
-      const expected = allowed === 'image' ? 'foto' : allowed === 'video' ? 'video' : 'foto/video';
+      const expected = allowed === 'image' ? 'foto' : allowed === 'video' ? 'video MP4' : 'foto/video MP4';
       return res.status(400).json({ success: false, message: `Field ini hanya menerima file ${expected}` });
     }
 

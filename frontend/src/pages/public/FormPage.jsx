@@ -4,7 +4,7 @@ import { CheckCircleIcon, AlertCircleIcon } from '../../components/icons';
 import { Card, Button, Input, Loading, toast } from '../../components/ui';
 import { useLanguageStore } from '../../hooks/useLanguage';
 import api from '../../utils/api';
-import { compressVideo } from '../../utils/videoCompressor';
+import { compressVideoToMp4 } from '../../utils/videoCompressor';
 
 export default function FormPage() {
   const { slug } = useParams();
@@ -100,11 +100,15 @@ export default function FormPage() {
       const rules = field.validation_rules || {};
       const allowed = rules.allowed || 'both';
       const isImage = file.type.startsWith('image/');
-      const isVideo = file.type.startsWith('video/');
-      const okMime = allowed === 'image' ? isImage : allowed === 'video' ? isVideo : (isImage || isVideo);
+      const isVideoMp4 = file.type === 'video/mp4';
+      const okMime = allowed === 'image'
+        ? isImage
+        : allowed === 'video'
+          ? isVideoMp4
+          : (isImage || isVideoMp4);
       if (!okMime) {
-        toast.error(t('File harus berupa ' + (allowed === 'image' ? 'foto' : allowed === 'video' ? 'video' : 'foto/video'),
-          'File must be ' + (allowed === 'image' ? 'an image' : allowed === 'video' ? 'a video' : 'an image or video')));
+        toast.error(t('File harus berupa ' + (allowed === 'image' ? 'foto' : allowed === 'video' ? 'video MP4' : 'foto atau video MP4'),
+          'File must be ' + (allowed === 'image' ? 'an image' : allowed === 'video' ? 'an MP4 video' : 'an image or MP4 video')));
         return;
       }
       const maxMb = rules.max_size_mb || 20;
@@ -124,33 +128,39 @@ export default function FormPage() {
         }
       }
 
-      // Video: hanya dikompres kalau perlu.
+      // Video: hanya dikompres kalau perlu dan bila browser mendukung rekaman MP4.
       //  - ≤ 6MB  : upload apa adanya (video pendek biasanya sudah kecil → 0 detik tunggu)
       //  - 6-25MB : TURBO mode (480p, ~800kbps) → proses & upload jauh lebih cepat
       //  - > 25MB : mode standar (720p, ~1.2Mbps) agar kualitas tetap terjaga
       // Catatan: base64 (+37%) harus tetap di bawah limit body Apps Script (50MB).
       const VIDEO_SKIP_MB = 6;
       const VIDEO_TURBO_MB = 25;
-      if (isVideo && file.size > VIDEO_SKIP_MB * 1024 * 1024) {
+      if (isVideoMp4 && file.size > VIDEO_SKIP_MB * 1024 * 1024) {
         const turbo = file.size <= VIDEO_TURBO_MB * 1024 * 1024;
         setCompressInfo(prev => ({ ...prev, [field.id]: turbo ? 'video-turbo' : 'video' }));
+        let compressedBlob = null;
         try {
-          const compressedBlob = await compressVideo(file, {
+          compressedBlob = await compressVideoToMp4(file, {
             ...(turbo
               ? { maxWidth: 854, maxHeight: 480, videoBitsPerSecond: 800000, playbackRate: 4 }
               : { maxWidth: 1280, maxHeight: 720, videoBitsPerSecond: 1200000, playbackRate: 2 }),
             onProgress: (p) => setVideoProgress(prev => ({ ...prev, [field.id]: p })),
           });
-          const baseName = file.name.replace(/\.[^.]+$/, '');
-          fileToUpload = new File([compressedBlob], `${baseName}.webm`, { type: 'video/webm' });
         } catch (e) {
-          // Browser tidak mendukung / gagal kompres: pakai video asli,
-          // batas ukuran di bawah tetap melindungi dari kegagalan upload.
-          fileToUpload = file;
-        } finally {
-          setCompressInfo(prev => ({ ...prev, [field.id]: null }));
-          setVideoProgress(prev => ({ ...prev, [field.id]: null }));
+          // Browser tidak mendukung rekaman MP4 -> lewati kompresi,
+          // file asli sudah bertipe video/mp4 (divalidasi di atas).
+          compressedBlob = null;
         }
+        if (compressedBlob) {
+          // Pastikan nama & tipe konsisten: semuanya MP4.
+          const baseName = file.name.replace(/\.[^.]+$/, '');
+          fileToUpload = new File([compressedBlob], `${baseName}.mp4`, { type: 'video/mp4' });
+        } else {
+          // Tidak ada kompresi yang berhasil; gunakan file asli.
+          fileToUpload = file;
+        }
+        setCompressInfo(prev => ({ ...prev, [field.id]: null }));
+        setVideoProgress(prev => ({ ...prev, [field.id]: null }));
       }
 
       // Batas aman: base64 (+37%) harus tetap di bawah limit body Apps Script (50MB)

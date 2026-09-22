@@ -328,3 +328,155 @@ export async function compressWithRecorder(file, options = {}) {
   }
 
 }
+
+
+/**
+ * Kompres video dengan output yang dipaksa ke MP4 (video/mp4).
+ *
+ * Strategi:
+ *  1. Coba MediaRecorder dengan type video/mp4 (bila browser support).
+ *  2. Bila tidak didukung, fungsi ini akan melempar error supaya pemanggil
+ *     tidak menggunakan output webm. Opsi lain: lewati kompresi dan pakai
+ *     file asli (yang sudah divalidasi bertipe video/mp4).
+ *
+ * Catatan: output tanpa audio umumnya tetap bisa diputar di banyak player,
+ *         dan lebih kecil. Audio hanya akan disertakan bila stream berhasil
+ *         membawa audio track.
+ */
+export async function compressVideoToMp4(file, options = {}) {
+  const {
+    maxWidth = 1280,
+    maxHeight = 720,
+    videoBitsPerSecond = 1200000,
+    audioBitsPerSecond = 96000,
+    playbackRate = 2,
+    onProgress = null,
+  } = options;
+
+  if (typeof HTMLCanvasElement === 'undefined' ||
+      !HTMLCanvasElement.prototype.captureStream) {
+    throw new Error('unsupported');
+  }
+
+  // Prioritaskan mime type mp4 bila didukung. Chrome/Edge umumnya support
+  // 'video/mp4;codecs=h264,aac' atau 'video/mp4;codecs=h264'.
+  const candidates = [
+    'video/mp4;codecs=h264,aac',
+    'video/mp4;codecs=h264',
+    'video/mp4',
+  ];
+  let mimeType = null;
+  for (const m of candidates) {
+    if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m)) {
+      mimeType = m;
+      break;
+    }
+  }
+  if (!mimeType) {
+    throw new Error('mp4-recorder-not-supported');
+  }
+
+  const objectUrl = URL.createObjectURL(file);
+  const video = document.createElement('video');
+  video.src = objectUrl;
+  video.muted = true;
+  video.playsInline = true;
+  video.preload = 'auto';
+  video.style.position = 'fixed';
+  video.style.opacity = '0';
+  video.style.pointerEvents = 'none';
+  document.body.appendChild(video);
+
+  const cleanup = () => {
+    try { video.pause(); } catch {}
+    try { video.removeAttribute('src'); video.load(); } catch {}
+    try { document.body.removeChild(video); } catch {}
+    URL.revokeObjectURL(objectUrl);
+  };
+
+  try {
+    await new Promise((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error('timeout-metadata')), 20000);
+      video.onloadedmetadata = () => { clearTimeout(t); resolve(); };
+      video.onerror = () => { clearTimeout(t); reject(new Error('video-error')); };
+    });
+
+    let width = video.videoWidth, height = video.videoHeight;
+    if (!width || !height) throw new Error('invalid-dimensions');
+    if (width > maxWidth) { height = Math.round((height * maxWidth) / width); width = maxWidth; }
+    if (height > maxHeight) { width = Math.round((width * maxHeight) / height); height = maxHeight; }
+
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    const draw = () => ctx.drawImage(video, 0, 0, width, height);
+    const stream = canvas.captureStream(24);
+    const videoTrack = stream.getVideoTracks()[0];
+    try {
+      const tmpStream = video.captureStream ? video.captureStream() : null;
+      const audioTrack = tmpStream?.getAudioTracks?.()[0];
+      if (audioTrack) stream.addTrack(audioTrack);
+    } catch { /* video tanpa audio tetap jalan */ }
+
+    const chunks = [];
+    const recorder = new MediaRecorder(stream, {
+      mimeType,
+      videoBitsPerSecond,
+      audioBitsPerSecond,
+    });
+    recorder.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+
+    const finished = new Promise((resolve) => {
+      recorder.onstop = () => {
+        const blob = new Blob(chunks, { type: mimeType.startsWith('video/mp4') ? 'video/mp4' : 'video/webm' });
+        resolve(blob);
+      };
+    });
+
+    const duration = video.duration || 0;
+    const reportProgress = () => {
+      if (!onProgress || !duration) return;
+      onProgress(Math.min(99, Math.round((video.currentTime / duration) * 100)));
+    };
+    video.ontimeupdate = reportProgress;
+
+    recorder.start(1000);
+    draw();
+    video.currentTime = 0;
+    await video.play();
+
+    const drawLoop = setInterval(draw, 1000 / 24);
+    videoTrack.requestFrame?.();
+
+    await new Promise((resolve, reject) => {
+      const guard = setTimeout(() => reject(new Error('timeout-encode')), Math.max(120000, (duration + 30) * 1000));
+      video.onended = () => { clearTimeout(guard); resolve(); };
+    });
+
+    clearInterval(drawLoop);
+    recorder.stop();
+    const blob = await finished;
+    if (onProgress) onProgress(100);
+    if (!blob || !blob.size) throw new Error('empty-result');
+    return blob;
+  } finally {
+    cleanup();
+  }
+}
+
+/**
+ * Deteksi apakah browser mendukung rekaman MediaRecorder ke MP4.
+ */
+export function hasMp4MediaRecorder() {
+  if (typeof MediaRecorder === 'undefined' || !MediaRecorder.isTypeSupported) {
+    return false;
+  }
+  const candidates = [
+    'video/mp4;codecs=h264,aac',
+    'video/mp4;codecs=h264',
+    'video/mp4',
+  ];
+  return candidates.some(m => MediaRecorder.isTypeSupported(m));
+}
+
