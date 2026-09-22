@@ -220,9 +220,10 @@ export default function AbsensiPoints() {
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Tipe titik</label>
               <Select value={form.point_type} onChange={(e) => setForm({ ...form, point_type: e.target.value })}>
-                <option value="lokasi">Lokasi</option>
-                <option value="sesi">Sesi</option>
-                <option value="gerbang">Gerbang</option>
+                <option value="checkin">Check-in</option>
+                <option value="checkout">Check-out</option>
+                <option value="session">Sesi</option>
+                <option value="general">Umum</option>
               </Select>
             </div>
             <div>

@@ -117,8 +117,9 @@ export async function initAbsensiDatabase() {
 
   absensiInitPromise = (async () => {
     const statements = ABSENSI_SCHEMA
-      .replace(/--.*$/gm, '')
-      .split(/;[\s]*\n/)
+      .replace(/\r\n/g, '\n')   // normalisasi CRLF → LF (file di Windows/editors)
+      .replace(/--.*$/gm, '')   // buang komentar SQL
+      .split(';')               // pecah per akhir statement
       .map((s) => s.trim())
       .filter((s) => s.length > 0);
 

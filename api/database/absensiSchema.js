@@ -34,7 +34,7 @@ CREATE TABLE IF NOT EXISTS absensi_users (
     created_at TEXT,
     updated_at TEXT,
     UNIQUE(email)
-)
+);
 
 -- Titik absensi (barcode lokasi yang dibentuk admin)
 CREATE TABLE IF NOT EXISTS absensi_points (
@@ -52,7 +52,7 @@ CREATE TABLE IF NOT EXISTS absensi_points (
     created_by INTEGER,
     created_at TEXT,
     updated_at TEXT
-)
+);
 
 -- Record kehadiran (otomatis terisi saat anggota scan barcode lokasi)
 CREATE TABLE IF NOT EXISTS absensi_records (
@@ -69,7 +69,7 @@ CREATE TABLE IF NOT EXISTS absensi_records (
     device_info TEXT,
     created_at TEXT,
     UNIQUE(point_id, user_id)
-)
+);
 
 -- Riwayat scan mode multi (titik yang boleh di-scan berulang)
 CREATE TABLE IF NOT EXISTS absensi_scan_logs (
@@ -82,7 +82,7 @@ CREATE TABLE IF NOT EXISTS absensi_scan_logs (
     scan_date TEXT,
     scanned_at_display TEXT,
     created_at TEXT
-)
+);
 
 -- Audit mutasi absensi (scan / manual / undo)
 CREATE TABLE IF NOT EXISTS absensi_logs (
@@ -94,7 +94,7 @@ CREATE TABLE IF NOT EXISTS absensi_logs (
     note TEXT,
     created_at TEXT,
     created_at_display TEXT
-)
+);
 
 -- Sesi login panitia/anggota absensi (terpisah dari user_sessions aplikasi event)
 CREATE TABLE IF NOT EXISTS absensi_sessions (
@@ -107,14 +107,14 @@ CREATE TABLE IF NOT EXISTS absensi_sessions (
     created_at TEXT,
     last_seen_at TEXT,
     expires_at TEXT
-)
+);
 
 -- Pengaturan modul absensi (key-value sederhana)
 CREATE TABLE IF NOT EXISTS absensi_settings (
     key TEXT PRIMARY KEY,
     value TEXT,
     updated_at TEXT
-)
+);
 
 CREATE INDEX IF NOT EXISTS idx_absensi_users_username ON absensi_users(username);
 CREATE INDEX IF NOT EXISTS idx_absensi_users_role ON absensi_users(role);
