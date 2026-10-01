@@ -141,12 +141,21 @@ export async function sendTicketEmail({ to, fullName, eventName, eventDate, loca
   const payload = { fullName, eventName, eventDate, location, tickets: list, ticketCount };
 
   try {
-    // Satu buffer QR per tiket, di-embed sebagai cid: agar tampil inline.
+    // Satu buffer QR per tiket, di-embed sebagai inline attachment.
+    //
+    // Dua hal PENTING untuk Resend:
+    // 1) `inlineContentId` (bukan `contentId`) — kalau salah nama, SDK
+    //    mengabaikannya sehingga tidak ada content-id dan `cid:` di HTML
+    //    tidak punya target -> gambar tidak muncul.
+    // 2) `content` HARUS berupa string base64. SDK melakukan JSON.stringify
+    //    apa adanya, sehingga Buffer akan jadi {"type":"Buffer","data":[...]}
+    //    yang tidak dikenali sebagai isi file.
     const buffers = await Promise.all(list.map(t => generateQRBuffer(t.code)));
     const attachments = list.map((t, i) => ({
       filename: `tiket-${t.no}-${t.code}.png`,
-      content: buffers[i],
-      contentId: `ticket-qr-${t.no}`,
+      content: buffers[i].toString('base64'),
+      contentType: 'image/png',
+      inlineContentId: `ticket-qr-${t.no}`,
     }));
 
     const { data, error } = await resend.emails.send({
