@@ -11,7 +11,7 @@ import { wibNowTime } from '../../utils/wib';
 const menuItems = [
   { path: '/absensi', icon: LayoutDashboardIcon, label: 'Dashboard', roles: ['admin', 'koordinator'] },
   { path: '/absensi/members', icon: UsersIcon, label: 'Anggota', roles: ['admin', 'koordinator'] },
-  { path: '/absensi/points', icon: MapPinIcon, label: 'Titik & Barcode', roles: ['admin', 'koordinator'] },
+  { path: '/absensi/points', icon: MapPinIcon, label: 'Barcode Absensi', roles: ['admin', 'koordinator'] },
   { path: '/absensi/attendance', icon: ClipboardListIcon, label: 'Kehadiran', roles: ['admin', 'koordinator'] },
   { path: '/absensi/reports', icon: BarChartIcon, label: 'Laporan', roles: ['admin', 'koordinator'] },
   { path: '/absensi/users', icon: ShieldIcon, label: 'Pengguna', roles: ['admin'] },

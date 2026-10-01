@@ -129,8 +129,8 @@ CREATE INDEX IF NOT EXISTS idx_absensi_sessions_sid ON absensi_sessions(session_
 
 // Role yang valid pada modul absensi
 export const ABSENSI_ROLES = ['admin', 'koordinator', 'anggota'];
-// Jenis anggota
-export const MEMBER_TYPES = ['talent', 'panitia'];
+// Jenis anggota: Talent, Panitia & Talent, Panitia
+export const MEMBER_TYPES = ['talent', 'panitia_talent', 'panitia'];
 // Mode scan titik absensi
 export const SCAN_MODES = ['single', 'multi'];
 // Jenis titik absensi

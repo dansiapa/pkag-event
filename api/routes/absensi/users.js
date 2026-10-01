@@ -88,8 +88,8 @@ router.post('/', authenticateAbsensi, requireAbsensiAdmin, async (req, res) => {
         .get(email);
       if (dup) return res.status(400).json({ success: false, message: 'Email sudah terdaftar' });
     }
-    if (role === 'anggota' && memberType && !['talent', 'panitia'].includes(memberType)) {
-      return res.status(400).json({ success: false, message: 'Jenis anggota harus Talent atau Panitia' });
+    if (role === 'anggota' && memberType && !['talent', 'panitia_talent', 'panitia'].includes(memberType)) {
+      return res.status(400).json({ success: false, message: 'Jenis anggota harus Talent, Panitia & Talent, atau Panitia' });
     }
 
     let username = clean(req.body?.username, 50);

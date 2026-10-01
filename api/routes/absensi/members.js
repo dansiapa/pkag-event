@@ -12,7 +12,8 @@ import { wibStamp } from '../../utils/wib.js';
 const router = express.Router();
 
 const MAX_LIMIT = 200;
-const MEMBER_TYPES = ['talent', 'panitia'];
+// Jenis anggota: Talent, Panitia & Talent, Panitia
+const MEMBER_TYPES = ['talent', 'panitia_talent', 'panitia'];
 
 const clean = (v, max = 120) => (v === null || v === undefined ? null : String(v).trim().slice(0, max) || null);
 

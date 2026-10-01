@@ -141,7 +141,7 @@ export default function AbsensiDashboard() {
 
           {!byPoint.length ? (
             <p className="text-sm text-gray-500 text-center py-6">
-              Belum ada titik absensi. Buat di menu Titik &amp; Barcode.
+              Belum ada titik absensi. Buat di menu Barcode Absensi.
             </p>
           ) : (
             <div className="space-y-3">
