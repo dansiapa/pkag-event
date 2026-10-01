@@ -53,78 +53,6 @@ export default function AbsensiDashboard() {
     { label: 'Titik Aktif', value: overview?.total_points ?? 0, icon: MapPinIcon, bg: 'bg-purple-100', text: 'text-purple-600' },
   ];
 
-  return (
-    <div>
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">Dashboard Absensi</h1>
-          <p className="text-sm text-gray-500 mt-1 inline-flex items-center gap-2">
-            <ClockIcon className="w-4 h-4" />
-            <span className="font-mono font-semibold text-gray-700">{clock} WIB</span>
-            <span className="text-gray-400">· GMT+7</span>
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <input
-            type="date"
-            value={date}
-            onChange={(e) => setDate(e.target.value)}
-            className="px-3 py-2 border rounded-lg text-sm"
-          />
-          <Button variant="secondary" size="sm" onClick={() => fetchAll()}>
-            <RefreshIcon className="w-4 h-4 mr-1" />Muat ulang
-          </Button>
-          <Link to="/absensi/scan">
-            <Button size="sm"><ScanLineIcon className="w-4 h-4 mr-1" />Scan</Button>
-          </Link>
-        </div>
-      </div>
-
-      {loading && !overview ? (
-        <div className="flex justify-center py-20"><Loading size="lg" /></div>
-      ) : (
-        <>
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-            {stats.map((s) => (
-              <Card key={s.label} className="p-4">
-                <div className="flex items-center gap-3">
-                  <div className={`w-11 h-11 rounded-lg ${s.bg} flex items-center justify-center flex-shrink-0`}>
-                    <s.icon className={`w-5 h-5 ${s.text}`} />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-2xl font-bold text-gray-900">{s.value}</p>
-                    <p className="text-xs text-gray-500 truncate">{s.label}</p>
-                  </div>
-                </div>
-              </Card>
-            ))}
-          </div>
-
-          <Card className="p-5 mb-6">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-sm font-medium text-gray-700">Persentase Kehadiran</span>
-              <span className="text-2xl font-bold text-[#002B5C]">{overview?.attendance_percent ?? 0}%</span>
-            </div>
-            <div className="h-3 bg-gray-200 rounded-full overflow-hidden">
-              <div
-                className="h-full bg-gradient-to-r from-[#002B5C] to-[#E31937] transition-all duration-500"
-                style={{ width: `${Math.min(100, overview?.attendance_percent || 0)}%` }}
-              />
-            </div>
-            <p className="text-xs text-gray-500 mt-2">
-              {overview?.attended_members ?? 0} dari {overview?.total_members ?? 0} anggota terdaftar
-              {' '}pada {overview?.date_wib || date}
-            </p>
-          </Card>
-
-          {renderPointAndLive()}
-          {renderHourChart()}
-        </>
-      )}
-    </div>
-  );
-}
-
   /** Kartu rekap per titik + daftar kehadiran terbaru (live). */
   function renderPointAndLive() {
     return (
@@ -134,11 +62,8 @@ export default function AbsensiDashboard() {
             <h2 className="font-semibold text-gray-900 inline-flex items-center gap-2">
               <MapPinIcon className="w-4 h-4" />Kehadiran per Barcode/Titik
             </h2>
-            <Link to="/absensi/reports" className="text-xs text-[#002B5C] hover:underline">
-              Lihat detail
-            </Link>
+            <Link to="/absensi/reports" className="text-xs text-[#002B5C] hover:underline">Lihat detail</Link>
           </div>
-
           {!byPoint.length ? (
             <p className="text-sm text-gray-500 text-center py-6">
               Belum ada titik absensi. Buat di menu Barcode Absensi.
@@ -223,3 +148,75 @@ export default function AbsensiDashboard() {
       </Card>
     );
   }
+
+  return (
+    <div>
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900">Dashboard Absensi</h1>
+          <p className="text-sm text-gray-500 mt-1 inline-flex items-center gap-2">
+            <ClockIcon className="w-4 h-4" />
+            <span className="font-mono font-semibold text-gray-700">{clock} WIB</span>
+            <span className="text-gray-400">· GMT+7</span>
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <input
+            type="date"
+            value={date}
+            onChange={(e) => setDate(e.target.value)}
+            className="px-3 py-2 border rounded-lg text-sm"
+          />
+          <Button variant="secondary" size="sm" onClick={() => fetchAll()}>
+            <RefreshIcon className="w-4 h-4 mr-1" />Muat ulang
+          </Button>
+          <Link to="/absensi/scan">
+            <Button size="sm"><ScanLineIcon className="w-4 h-4 mr-1" />Scan</Button>
+          </Link>
+        </div>
+      </div>
+
+      {loading && !overview ? (
+        <div className="flex justify-center py-20"><Loading size="lg" /></div>
+      ) : (
+        <>
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+            {stats.map((s) => (
+              <Card key={s.label} className="p-4">
+                <div className="flex items-center gap-3">
+                  <div className={`w-11 h-11 rounded-lg ${s.bg} flex items-center justify-center flex-shrink-0`}>
+                    <s.icon className={`w-5 h-5 ${s.text}`} />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-2xl font-bold text-gray-900">{s.value}</p>
+                    <p className="text-xs text-gray-500 truncate">{s.label}</p>
+                  </div>
+                </div>
+              </Card>
+            ))}
+          </div>
+
+          <Card className="p-5 mb-6">
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-sm font-medium text-gray-700">Persentase Kehadiran</span>
+              <span className="text-2xl font-bold text-[#002B5C]">{overview?.attendance_percent ?? 0}%</span>
+            </div>
+            <div className="h-3 bg-gray-200 rounded-full overflow-hidden">
+              <div
+                className="h-full bg-gradient-to-r from-[#002B5C] to-[#E31937] transition-all duration-500"
+                style={{ width: `${Math.min(100, overview?.attendance_percent || 0)}%` }}
+              />
+            </div>
+            <p className="text-xs text-gray-500 mt-2">
+              {overview?.attended_members ?? 0} dari {overview?.total_members ?? 0} anggota terdaftar
+              {' '}pada {overview?.date_wib || date}
+            </p>
+          </Card>
+
+          {renderPointAndLive()}
+          {renderHourChart()}
+        </>
+      )}
+    </div>
+  );
+}
