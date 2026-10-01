@@ -74,10 +74,12 @@ router.post('/',
         }
 
         if (!emailMatchesPrefix(email, list)) {
+          // Daftar domain yang diizinkan SENGAJA tidak dikirim ke peserta;
+          // cukup informasi bahwa email tersebut tidak dapat dipakai.
           return res.status(400).json({
             success: false,
-            message: `Email harus berakhiran @${list[0]}${list.length > 1 ? ` (atau @${list.slice(1).join(', @')})` : ''}`,
-            data: { allowed_prefixes: list },
+            message: 'Email tidak dapat digunakan untuk event ini',
+            data: { field: 'email', reason: 'prefix_not_allowed' },
           });
         }
       }

@@ -6,6 +6,10 @@ import { Navbar } from '../../components/Navbar';
 import { Button, Input, Loading, toast } from '../../components/ui';
 import api from '../../utils/api';
 
+// Email yang domainnya tidak diizinkan. Daftar domain yang benar SENGAJA
+// tidak ditampilkan ke peserta — cukup informasi bahwa email tidak bisa dipakai.
+const EMAIL_NOT_ALLOWED_MSG = 'Email tidak dapat digunakan untuk event ini';
+
 export default function Register() {
   const { slug } = useParams();
   const navigate = useNavigate();
@@ -68,7 +72,8 @@ export default function Register() {
     if (!form.email.trim()) errs.email = 'Email wajib diisi';
     else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) errs.email = 'Format email tidak valid';
     else if (restrictEmail && allowedPrefixes.length && !emailAllowed(form.email)) {
-      errs.email = `Email harus berakhiran @${allowedPrefixes.map(p => p.prefix).join(' atau @')}`;
+      // Sengaja tidak menampilkan daftar domain yang diizinkan.
+      errs.email = EMAIL_NOT_ALLOWED_MSG;
     }
     if (!form.phone.trim()) errs.phone = 'Nomor HP wajib diisi';
     else if (!/^[\d\s+()-]{10,15}$/.test(form.phone.replace(/\s/g, ''))) errs.phone = 'Format nomor HP tidak valid';
@@ -93,8 +98,6 @@ export default function Register() {
       if (field === 'email') setErrors({ email: msg });
       else if (field === 'phone') setErrors({ phone: msg });
       else if (msg.includes('HP') || msg.includes('phone')) setErrors({ phone: msg });
-      // Pesan prefix email dari backend -> taruh di field email
-      else if (/endingan @|prefix|domain/i.test(msg)) setErrors({ email: msg });
       else setErrors({ submit: msg });
     } finally {
       setSubmitting(false);
@@ -283,9 +286,6 @@ export default function Register() {
                   onChange={handleChange} 
                   error={errors.email}
                   placeholder="email@contoh.com"
-                  hint={restrictEmail && allowedPrefixes.length
-                    ? `Wajib memakai domain: ${allowedPrefixes.map(p => `@${p.prefix}`).join(' atau ')}`
-                    : undefined}
                 />
                 <Input 
                   label="No. HP" 
