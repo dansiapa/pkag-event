@@ -87,7 +87,12 @@ export default function Register() {
     } catch (err) {
       const d = err.response?.data;
       const msg = d?.message || 'Gagal mendaftar';
-      if (msg.includes('HP') || msg.includes('phone')) setErrors({ phone: msg });
+      // Backend menandai field yang bentrok (email / nomor HP) supaya
+      // pesannya muncul di kolom yang tepat, bukan sebagai pesan umum.
+      const field = d?.data?.field;
+      if (field === 'email') setErrors({ email: msg });
+      else if (field === 'phone') setErrors({ phone: msg });
+      else if (msg.includes('HP') || msg.includes('phone')) setErrors({ phone: msg });
       // Pesan prefix email dari backend -> taruh di field email
       else if (/endingan @|prefix|domain/i.test(msg)) setErrors({ email: msg });
       else setErrors({ submit: msg });
@@ -255,6 +260,12 @@ export default function Register() {
             {/* Form */}
             <div className="p-6">
               <h2 className="font-semibold text-slate-900 mb-4">Data Pendaftaran</h2>
+              <div className="mb-4 p-3 bg-slate-50 border border-slate-200 rounded-lg flex items-start gap-2">
+                <AlertCircleIcon className="w-4 h-4 text-slate-400 flex-shrink-0 mt-0.5" />
+                <p className="text-xs text-slate-600">
+                  Satu email dan satu nomor HP hanya dapat mendaftar <strong>satu kali</strong> untuk event ini.
+                </p>
+              </div>
               <form onSubmit={handleSubmit} className="space-y-4">
                 <Input 
                   label="Nama Lengkap" 

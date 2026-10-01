@@ -82,35 +82,36 @@ router.post('/',
         }
       }
       
-      // Check existing registrations by phone for same event
-      // (total kumulatif dibatasi maxPerPerson yang sama)
-      let currentTickets = 0;
-      try {
-        const existingByPhone = await db.prepare(`
-          SELECT COALESCE(SUM(COALESCE(ticket_count, 1)), 0) as total_tickets 
-          FROM registrations 
-          WHERE event_id = ? AND phone = ? AND status = 'confirmed'
-        `).get(event_id, normalizedPhone);
-        currentTickets = existingByPhone?.total_tickets || 0;
-      } catch (e) {
-        // Fallback if ticket_count column doesn't exist
-        const existingCount = await db.prepare(`
-          SELECT COUNT(*) as count FROM registrations 
-          WHERE event_id = ? AND phone = ? AND status = 'confirmed'
-        `).get(event_id, normalizedPhone);
-        currentTickets = existingCount?.count || 0;
-      }
-      
-      if (currentTickets >= maxPerPerson) {
+      // ---- Pembatas pendaftaran: EMAIL dan NOMOR HP (per event) ----
+      // Satu orang hanya boleh mendaftar SATU KALI untuk event ini.
+      // Kalau email ATAU nomor HP sudah pernah mendaftar di event yang sama,
+      // pendaftaran berikutnya ditolak (siapa pun yang cocok lebih dulu).
+      // Cakupan ke event_id, jadi terdaftar di event lain TIDAK berpengaruh.
+      const normalizedEmail = String(email || '').trim().toLowerCase();
+      const dupByEmail = await db.prepare(`
+        SELECT id, phone, full_name FROM registrations
+        WHERE event_id = ? AND email = ? COLLATE NOCASE AND status = 'confirmed'
+      `).get(event_id, normalizedEmail);
+
+      if (dupByEmail) {
         return res.status(400).json({
           success: false,
-          message: `Nomor HP ini sudah mendaftar ${maxPerPerson} tiket (maksimal)`
+          message: 'Email ini sudah mendaftar pada event ini',
+          data: { field: 'email', registered_name: dupByEmail.full_name, reason: 'email_taken' },
         });
       }
-      
-      if (currentTickets + ticketQty > maxPerPerson) {
-        const remaining = maxPerPerson - currentTickets;
-        return res.status(400).json({ success: false, message: `Nomor HP ini hanya bisa mendaftar ${remaining} tiket lagi` });
+
+      const dupByPhone = await db.prepare(`
+        SELECT id, email, full_name FROM registrations
+        WHERE event_id = ? AND phone = ? AND status = 'confirmed'
+      `).get(event_id, normalizedPhone);
+
+      if (dupByPhone) {
+        return res.status(400).json({
+          success: false,
+          message: 'Nomor HP ini sudah mendaftar pada event ini',
+          data: { field: 'phone', registered_name: dupByPhone.full_name, reason: 'phone_taken' },
+        });
       }
       
       // Generate unique ticket code (kode "utama" = tiket nomor 1)
@@ -127,13 +128,13 @@ router.post('/',
         result = await db.prepare(`
           INSERT INTO registrations (ticket_code, event_id, full_name, email, phone, organization, notes, ticket_count)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        `).run(ticketCode, event_id, full_name, email.toLowerCase(), normalizedPhone, organization || null, notes || null, ticketQty);
+        `).run(ticketCode, event_id, full_name, normalizedEmail, normalizedPhone, organization || null, notes || null, ticketQty);
       } catch (e) {
         // Fallback if ticket_count column doesn't exist
         result = await db.prepare(`
           INSERT INTO registrations (ticket_code, event_id, full_name, email, phone, organization, notes)
           VALUES (?, ?, ?, ?, ?, ?, ?)
-        `).run(ticketCode, event_id, full_name, email.toLowerCase(), normalizedPhone, organization || null, notes || null);
+        `).run(ticketCode, event_id, full_name, normalizedEmail, normalizedPhone, organization || null, notes || null);
       }
       
       const registrationId = result.lastInsertRowid;
