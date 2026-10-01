@@ -1,4 +1,4 @@
-﻿import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Button, Card, Input, Select, Modal, Loading, toast } from '../../components/ui';
 import {
   ClipboardListIcon, RefreshIcon, DownloadIcon, PlusIcon, SearchIcon, UsersIcon, XCircleIcon, CheckCircleIcon,
@@ -61,7 +61,7 @@ function RecordsTab({ search, setSearch, pointFilter, setPointFilter, points, fe
                     <td className="px-4 py-3">
                       <p className="font-medium text-gray-900">{r.full_name}</p>
                       <p className="text-xs text-gray-500">
-                        {[r.division, memberTypeLabel(r.member_type)].filter(Boolean).join(' Â· ')}
+                        {[r.division, memberTypeLabel(r.member_type)].filter(Boolean).join(' · ')}
                       </p>
                     </td>
                     <td className="px-4 py-3 text-gray-700">{r.point_name}</td>
@@ -161,7 +161,7 @@ function MatrixTab({ matrix, date }) {
         </table>
       </div>
       <p className="px-4 py-3 text-xs text-gray-400 border-t border-gray-100">
-        Matriks tanggal {date} WIB â€” anggota Ã— titik absensi
+        Matriks tanggal {date} WIB — anggota × titik absensi
       </p>
     </Card>
   );
@@ -194,7 +194,7 @@ function ManualModal({ manualOpen, setManualOpen, handleManualSubmit, memberSear
               >
                 {m.full_name}
                 <span className="text-xs text-gray-400 ml-2">
-                  {[m.division, memberTypeLabel(m.member_type)].filter(Boolean).join(' Â· ')}
+                  {[m.division, memberTypeLabel(m.member_type)].filter(Boolean).join(' · ')}
                 </span>
               </button>
             ))}
@@ -206,7 +206,7 @@ function ManualModal({ manualOpen, setManualOpen, handleManualSubmit, memberSear
         <div>
           <label className="block text-sm font-medium text-gray-700 mb-1">Titik absensi *</label>
           <Select required value={form.point_id} onChange={(e) => setForm({ ...form, point_id: e.target.value })}>
-            <option value="">â€” Pilih titik â€”</option>
+            <option value="">— Pilih titik —</option>
             {points.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </Select>
         </div>
@@ -355,6 +355,26 @@ export default function AbsensiAttendance() {
       toast.error(err.response?.data?.message || 'Gagal membatalkan');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleExport = async () => {
+    setExporting(true);
+    try {
+      const params = new URLSearchParams({ date });
+      if (pointFilter) params.set('point_id', pointFilter);
+      const res = await absensiApi.get(`/reports/export?${params.toString()}`, { responseType: 'blob' });
+      const url = window.URL.createObjectURL(new Blob([res.data]));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `absensi-${date}.csv`;
+      a.click();
+      window.URL.revokeObjectURL(url);
+      toast.success('CSV diunduh');
+    } catch {
+      toast.error('Gagal mengunduh CSV');
+    } finally {
+      setExporting(false);
     }
   };
 
