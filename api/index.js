@@ -20,6 +20,8 @@ import usersRoutes from './routes/users.js';
 import formsRoutes from './routes/forms.js';
 import formsAdminRoutes from './routes/formsAdmin.js';
 import formUploadsRoutes from './routes/formUploads.js';
+import emailPrefixesRoutes from './routes/emailPrefixes.js';
+import consumptionRoutes from './routes/consumption.js';
 // Modul absensi TERPISAH (tabel, login, dan JWT sendiri) — tidak mengganggu
 // route aplikasi event di atasnya.
 import absensiRoutes from './routes/absensi/index.js';
@@ -93,6 +95,9 @@ app.use('/api/registrations', registrationsRoutes);
 app.use('/api/checkin', checkinRoutes);
 app.use('/api/settings', settingsRoutes);
 app.use('/api/users', usersRoutes);
+app.use('/api/email-prefixes', emailPrefixesRoutes);
+// Konsumsi: sesi + daftar barcode + scan pengambilan oleh usher
+app.use('/api/consumption', consumptionRoutes);
 // Upload file form harus terpasang SEBELUM router '/api/forms' lain
 // agar tidak tertangkap pola '/:slug'.
 app.use('/api/forms/uploads', formUploadsRoutes);

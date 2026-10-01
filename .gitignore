@@ -40,3 +40,13 @@ Thumbs.db
 
 # Test
 coverage/
+
+# Sisa percobaan/render test lokal (JANGAN ikut ter-commit)
+# Bundle .rt/ berukuran ~6,6 MB dan hanya untuk keperluan debugging lokal.
+.rt/
+rendertest*.mjs
+rt.txt
+rt_check.mjs
+
+# Backup file hasil edit manual
+*.bak

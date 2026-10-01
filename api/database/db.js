@@ -1,4 +1,5 @@
 import { createClient } from '@libsql/client';
+import { generateTicketCode } from '../utils/qr.js';
 
 // Turso connection
 const client = createClient({
@@ -111,6 +112,8 @@ CREATE TABLE IF NOT EXISTS events (
     available_tickets INTEGER DEFAULT 100,
     is_active INTEGER DEFAULT 1,
     registration_open INTEGER DEFAULT 1,
+    restrict_email INTEGER DEFAULT 0,
+    max_ticket_per_person INTEGER DEFAULT 2,
     created_by INTEGER,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -139,12 +142,80 @@ CREATE TABLE IF NOT EXISTS registrations (
 CREATE TABLE IF NOT EXISTS checkin_logs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     registration_id INTEGER NOT NULL,
+    ticket_id INTEGER,
     officer_id INTEGER NOT NULL,
     action TEXT NOT NULL CHECK(action IN ('check_in', 'undo')),
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (registration_id) REFERENCES registrations(id) ON DELETE CASCADE,
     FOREIGN KEY (officer_id) REFERENCES users(id)
 );
+
+-- Satu baris per TIKET (bukan per pendaftaran). Satu pendaftaran dgn 4 tiket
+-- menghasilkan 4 baris di sini, masing-masing punya kode + barcode sendiri
+-- sehingga bisa di-check-in secara independen.
+CREATE TABLE IF NOT EXISTS event_tickets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    registration_id INTEGER NOT NULL,
+    event_id INTEGER NOT NULL,
+    ticket_code TEXT UNIQUE NOT NULL,
+    ticket_no INTEGER NOT NULL DEFAULT 1,
+    status TEXT DEFAULT 'confirmed' CHECK(status IN ('confirmed', 'cancelled')),
+    check_in_status TEXT DEFAULT 'pending' CHECK(check_in_status IN ('pending', 'checked_in')),
+    checked_in_at DATETIME,
+    checked_in_by INTEGER,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (registration_id) REFERENCES registrations(id) ON DELETE CASCADE,
+    FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE
+);
+
+-- Master daftar prefix email yang diizinkan (dipakai event yang mengaktifkan
+-- pembatasan prefix). Prefix disimpan TANPA '@' agar pencocokan fleksibel.
+CREATE TABLE IF NOT EXISTS email_prefixes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    prefix TEXT UNIQUE NOT NULL COLLATE NOCASE,
+    label TEXT,
+    is_active INTEGER DEFAULT 1,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+-- ============ KONSUMSI ============
+-- Satu "sesi konsumsi" = satu momen penyajian (makan siang, coffee break, dll).
+-- Setiap sesi punya daftar barcode-nya sendiri.
+CREATE TABLE IF NOT EXISTS consumption_sessions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    event_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    description TEXT,
+    status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open', 'closed')),
+    created_by INTEGER,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE
+);
+
+-- Barcode yang DIDAFTARKAN admin ke list konsumsi. Satu barcode per sesi
+-- (UNIQUE) — jadi barcode sama boleh dipakai lagi di sesi berbeda
+-- (mis. makan siang & snack sore), tapi hanya SEKALI per sesi.
+CREATE TABLE IF NOT EXISTS consumption_entries (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id INTEGER NOT NULL,
+    event_id INTEGER NOT NULL,
+    ticket_id INTEGER,
+    ticket_code TEXT NOT NULL,
+    attendee_name TEXT,
+    status TEXT NOT NULL DEFAULT 'ready' CHECK(status IN ('ready', 'consumed')),
+    consumed_at DATETIME,
+    consumed_by INTEGER,
+    created_by INTEGER,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (session_id) REFERENCES consumption_sessions(id) ON DELETE CASCADE,
+    FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE,
+    UNIQUE(session_id, ticket_code)
+);
+
+CREATE INDEX IF NOT EXISTS idx_consumption_sessions_event ON consumption_sessions(event_id);
+CREATE INDEX IF NOT EXISTS idx_consumption_entries_session ON consumption_entries(session_id);
+CREATE INDEX IF NOT EXISTS idx_consumption_entries_status ON consumption_entries(status);
 
 CREATE TABLE IF NOT EXISTS forms (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -225,6 +296,10 @@ CREATE TABLE IF NOT EXISTS user_sessions (
 CREATE INDEX IF NOT EXISTS idx_user_sessions_user ON user_sessions(user_id);
 CREATE INDEX IF NOT EXISTS idx_user_sessions_hash ON user_sessions(token_hash);
 
+CREATE INDEX IF NOT EXISTS idx_event_tickets_registration ON event_tickets(registration_id);
+CREATE INDEX IF NOT EXISTS idx_event_tickets_event ON event_tickets(event_id);
+CREATE INDEX IF NOT EXISTS idx_checkin_logs_ticket ON checkin_logs(ticket_id);
+
 `;
 
 // Initialize database
@@ -268,8 +343,92 @@ export async function initDatabase() {
   } catch (e) {
     // Column already exists - ignore
   }
+
+  // ---- Pembatasan prefix email + maks tiket dinamis per event ----
+  try {
+    await client.execute('ALTER TABLE events ADD COLUMN restrict_email INTEGER DEFAULT 0');
+    console.log('✅ Added events.restrict_email column');
+  } catch (e) { /* sudah ada */ }
+
+  try {
+    await client.execute('ALTER TABLE events ADD COLUMN max_ticket_per_person INTEGER DEFAULT 2');
+    console.log('✅ Added events.max_ticket_per_person column');
+  } catch (e) { /* sudah ada */ }
+
+  // ---- Tiket per-orang: check-in dicatat per tiket, bukan per pendaftaran ----
+  try {
+    await client.execute('ALTER TABLE checkin_logs ADD COLUMN ticket_id INTEGER');
+    console.log('✅ Added checkin_logs.ticket_id column');
+  } catch (e) { /* sudah ada */ }
+
+  await backfillEventTickets();
   
   console.log('✅ Database initialized (Turso)');
+}
+
+/**
+ * Backfill: pastikan setiap pendaftaran lama punya baris `event_tickets`.
+ *
+ * SEBELUMNYA 1 pendaftaran = 1 kode tiket (walau ticket_count = 2), jadi tidak
+ * ada data per-tiket. Hasilnya:
+ *   - tiket_no 1 memakai `registrations.ticket_code` (link /ticket/:code lama
+ *     tetap hidup),
+ *   - tiket 2..N mendapat kode baru,
+ *   - pendaftaran yang sudah `checked_in` → tiket 1 ditandai checked_in
+ *     (mengikuti semantik lama: satu baris = satu status), sisanya pending.
+ *
+ * Idempoten: pendaftaran yang sudah punya tiket dilewati.
+ */
+async function backfillEventTickets() {
+  try {
+    const missing = await client.execute(`
+      SELECT r.id, r.event_id, r.ticket_code, r.ticket_count,
+             r.check_in_status, r.checked_in_at, r.checked_in_by, r.status
+      FROM registrations r
+      LEFT JOIN event_tickets t ON t.registration_id = r.id
+      WHERE t.id IS NULL
+    `);
+    const rows = missing.rows || [];
+    if (!rows.length) return;
+
+    let created = 0;
+    for (const r of rows) {
+      const total = Math.min(Math.max(Number(r.ticket_count) || 1, 1), 50);
+      const stmts = [];
+      for (let n = 1; n <= total; n++) {
+        // Tiket 1 mewarisi kode lama; sisanya kode baru (dijamin unik).
+        let code = n === 1 ? r.ticket_code : generateTicketCode();
+        while (await ticketCodeExists(code)) code = generateTicketCode();
+        // Warisi status check-in lama ke tiket 1 saja.
+        const checked = n === 1 && r.check_in_status === 'checked_in';
+        stmts.push({
+          sql: `INSERT INTO event_tickets (registration_id, event_id, ticket_code, ticket_no, status, check_in_status, checked_in_at, checked_in_by)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          args: [r.id, r.event_id, code, n,
+            r.status === 'cancelled' ? 'cancelled' : 'confirmed',
+            checked ? 'checked_in' : 'pending',
+            checked ? (r.checked_in_at || null) : null,
+            checked ? (r.checked_in_by || null) : null],
+        });
+      }
+      await client.batch(stmts, 'write');
+      created++;
+    }
+    console.log(`✅ Backfilled event_tickets for ${created} registration(s)`);
+  } catch (e) {
+    // JANGAN gagalkan init — fitur lama tetap harus jalan walau backfill error.
+    console.error('Backfill event_tickets error:', e.message);
+  }
+}
+
+/** Cek apakah kode tiket sudah dipakai (dipakai backfill agar kode unik). */
+async function ticketCodeExists(code) {
+  try {
+    const r = await client.execute('SELECT id FROM event_tickets WHERE ticket_code = ?', [code]);
+    return Boolean(r.rows?.length);
+  } catch {
+    return false;
+  }
 }
 
 export default dbWrapper;

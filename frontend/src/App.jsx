@@ -18,6 +18,8 @@ import AdminLogin from './pages/admin/Login';
 import AdminLayout from './pages/admin/Layout';
 import Dashboard from './pages/admin/Dashboard';
 import AdminEvents from './pages/admin/Events';
+import AdminEmailPrefixes from './pages/admin/EmailPrefixes';
+import AdminConsumption from './pages/admin/Consumption';
 import AdminGallery from './pages/admin/Gallery';
 import AdminUsers from './pages/admin/Users';
 import AdminSettings from './pages/admin/Settings';
@@ -93,6 +95,8 @@ export default function App() {
         <Route path="/admin" element={<ProtectedRoute><AdminLayout /></ProtectedRoute>}>
           <Route index element={<Dashboard />} />
           <Route path="events" element={<AdminEvents />} />
+          <Route path="email-prefixes" element={<ProtectedRoute requireAdmin><AdminEmailPrefixes /></ProtectedRoute>} />
+          <Route path="consumption" element={<ProtectedRoute requireAdmin><AdminConsumption /></ProtectedRoute>} />
           <Route path="registrations" element={<AdminRegistrations />} />
           <Route path="gallery" element={<AdminGallery />} />
           <Route path="users" element={<ProtectedRoute requireAdmin><AdminUsers /></ProtectedRoute>} />

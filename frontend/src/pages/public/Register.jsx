@@ -17,16 +17,29 @@ export default function Register() {
   const [errors, setErrors] = useState({});
   const [settings, setSettings] = useState({});
   const [form, setForm] = useState({ full_name: '', email: '', phone: '', organization: '', ticket_count: 1 });
+  // Prefix email yang diizinkan (hanya diambil bila event membatasi prefix)
+  const [allowedPrefixes, setAllowedPrefixes] = useState([]);
 
   useEffect(() => {
     Promise.all([api.get(`/events/${slug}`), api.get('/settings')])
       .then(([e, s]) => {
         setEvent(e.data.data);
         setSettings(s.data.data || {});
+        // Event membatasi prefix -> ambil daftar domain yang diizinkan
+        // supaya peserta tahu sebelum mengisi form.
+        if (e.data.data?.restrict_email) {
+          api.get('/email-prefixes')
+            .then(r => setAllowedPrefixes(r.data.data || []))
+            .catch(() => {});
+        }
       })
       .catch(() => navigate('/events'))
       .finally(() => setLoading(false));
   }, [slug, navigate]);
+
+  // Batas tiket mengikuti pengaturan event (default 2 seperti sebelumnya).
+  const maxPerPerson = Math.min(Math.max(event?.max_ticket_per_person || 2, 1), 50);
+  const restrictEmail = !!event?.restrict_email;
 
   const handleChange = (e) => {
     setForm({ ...form, [e.target.name]: e.target.value });
@@ -34,8 +47,19 @@ export default function Register() {
   };
 
   const adjustTicket = (delta) => {
-    const newCount = Math.min(Math.max(form.ticket_count + delta, 1), 2);
+    const newCount = Math.min(Math.max(form.ticket_count + delta, 1), maxPerPerson);
     setForm({ ...form, ticket_count: newCount });
+  };
+
+  /** Samakan logika pencocokan prefix dengan backend (api/routes/emailPrefixes.js). */
+  const emailAllowed = (email) => {
+    const at = String(email).lastIndexOf('@');
+    if (at < 0) return false;
+    const domain = email.slice(at + 1).trim().toLowerCase();
+    return allowedPrefixes.some(p => {
+      const pref = String(p.prefix || '').trim().toLowerCase();
+      return domain === pref || domain === `www.${pref}`;
+    });
   };
 
   const validate = () => {
@@ -43,8 +67,12 @@ export default function Register() {
     if (!form.full_name.trim()) errs.full_name = 'Nama wajib diisi';
     if (!form.email.trim()) errs.email = 'Email wajib diisi';
     else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) errs.email = 'Format email tidak valid';
+    else if (restrictEmail && allowedPrefixes.length && !emailAllowed(form.email)) {
+      errs.email = `Email harus berakhiran @${allowedPrefixes.map(p => p.prefix).join(' atau @')}`;
+    }
     if (!form.phone.trim()) errs.phone = 'Nomor HP wajib diisi';
     else if (!/^[\d\s+()-]{10,15}$/.test(form.phone.replace(/\s/g, ''))) errs.phone = 'Format nomor HP tidak valid';
+    if (form.ticket_count > maxPerPerson) errs.submit = `Maksimal ${maxPerPerson} tiket per orang`;
     setErrors(errs);
     return Object.keys(errs).length === 0;
   };
@@ -57,8 +85,11 @@ export default function Register() {
       const res = await api.post('/registrations', { ...form, event_id: event.id });
       if (res.data.success) setSuccess(res.data.data);
     } catch (err) {
-      const msg = err.response?.data?.message || 'Gagal mendaftar';
+      const d = err.response?.data;
+      const msg = d?.message || 'Gagal mendaftar';
       if (msg.includes('HP') || msg.includes('phone')) setErrors({ phone: msg });
+      // Pesan prefix email dari backend -> taruh di field email
+      else if (/endingan @|prefix|domain/i.test(msg)) setErrors({ email: msg });
       else setErrors({ submit: msg });
     } finally {
       setSubmitting(false);
@@ -123,11 +154,29 @@ export default function Register() {
                 <p className="text-sm text-slate-500 mt-1">Berlaku untuk {success.ticket_count} orang</p>
               )}
             </div>
-            {success.qr_code && (
+            {(success.qr_codes?.length > 1 || success.ticket_count > 1) && success.qr_codes ? (
+              <div className="mb-6">
+                <p className="text-sm font-medium text-slate-700 mb-3">
+                  {success.ticket_count} QR Code Tiket
+                </p>
+                <div className="grid grid-cols-2 gap-3">
+                  {success.qr_codes.map((qr, i) => (
+                    <div key={i} className="border border-slate-200 rounded-lg p-3">
+                      <img src={qr} alt={`QR Code Tiket ${i + 1}`} className="mx-auto w-full max-w-[140px] aspect-square" />
+                      <p className="text-[11px] font-semibold text-slate-500 mt-2">Tiket {i + 1}</p>
+                      <p className="text-[10px] font-mono text-slate-400 break-all">{success.ticket_codes?.[i]}</p>
+                    </div>
+                  ))}
+                </div>
+                <p className="text-xs text-slate-500 mt-3">
+                  Tunjukkan masing-masing QR code kepada petugas saat check-in.
+                </p>
+              </div>
+            ) : success.qr_code ? (
               <div className="mb-6">
                 <img src={success.qr_code} alt="QR Code" className="mx-auto w-44 h-44 rounded-lg" />
               </div>
-            )}
+            ) : null}
 
             {/* Status pengiriman email */}
             {success.email_sent ? (
@@ -223,6 +272,9 @@ export default function Register() {
                   onChange={handleChange} 
                   error={errors.email}
                   placeholder="email@contoh.com"
+                  hint={restrictEmail && allowedPrefixes.length
+                    ? `Wajib memakai domain: ${allowedPrefixes.map(p => `@${p.prefix}`).join(' atau ')}`
+                    : undefined}
                 />
                 <Input 
                   label="No. HP" 
@@ -258,15 +310,22 @@ export default function Register() {
                     <button
                       type="button"
                       onClick={() => adjustTicket(1)}
-                      disabled={form.ticket_count >= 2}
+                      disabled={form.ticket_count >= maxPerPerson}
                       className="w-10 h-10 rounded-lg border border-slate-200 flex items-center justify-center hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       <PlusIcon className="w-4 h-4" />
                     </button>
                     <span className="text-sm text-slate-500">
-                      {language === 'id' ? 'Maks. 2 tiket per orang' : 'Max. 2 tickets per person'}
+                      {language === 'id' ? `Maks. ${maxPerPerson} tiket per orang` : `Max. ${maxPerPerson} tickets per person`}
                     </span>
                   </div>
+                  {form.ticket_count > 1 && (
+                    <p className="text-xs text-slate-500 mt-2">
+                      {language === 'id'
+                        ? `Setiap orang akan menerima ${form.ticket_count} QR code terpisah (satu per tiket).`
+                        : `You will receive ${form.ticket_count} separate QR codes (one per ticket).`}
+                    </p>
+                  )}
                 </div>
                 
                 {errors.submit && (

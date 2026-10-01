@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useOutletContext } from 'react-router-dom';
-import { PlusIcon, EditIcon, TrashIcon, UsersIcon, ToggleLeftIcon, ToggleRightIcon, UploadIcon, XIcon } from '../../components/icons';
+import { PlusIcon, EditIcon, TrashIcon, UsersIcon, ToggleLeftIcon, ToggleRightIcon, UploadIcon, XIcon, MailIcon, TicketIcon } from '../../components/icons';
 import { Card, Button, Modal, Input, Loading, toast } from '../../components/ui';
 import api from '../../utils/api';
 import { compressImage } from '../../utils/imageCompressor';
@@ -9,7 +9,10 @@ import { compressImage } from '../../utils/imageCompressor';
 const MAX_UPLOAD_MB = 4;
 const MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024;
 
-const defaultForm = { name_id: '', name_en: '', description_id: '', description_en: '', event_date: '', location: '', total_tickets: 100 };
+const defaultForm = { name_id: '', name_en: '', description_id: '', description_en: '', event_date: '', location: '', total_tickets: 100, restrict_email: false, max_ticket_per_person: 2 };
+
+// Batas atas untuk "maks tiket per orang" (dicek juga di backend).
+const MAX_PER_PERSON = 50;
 
 export default function AdminEvents() {
   const { isAdmin } = useOutletContext() || {};
@@ -125,7 +128,9 @@ export default function AdminEvents() {
     setForm({
       name_id: event.name_id, name_en: event.name_en,
       description_id: event.description_id || '', description_en: event.description_en || '',
-      event_date: event.event_date?.slice(0, 16), location: event.location || '', total_tickets: event.total_tickets
+      event_date: event.event_date?.slice(0, 16), location: event.location || '', total_tickets: event.total_tickets,
+      restrict_email: !!event.restrict_email,
+      max_ticket_per_person: event.max_ticket_per_person || 2
     });
     clearPoster();
     setShowModal(true);
@@ -157,7 +162,7 @@ export default function AdminEvents() {
       <div className="flex items-center justify-between mb-6">
         <h1 className="text-2xl font-bold">Events</h1>
         {isAdmin && (
-          <Button onClick={() => { setEditing(null); setForm({ name_id: '', name_en: '', description_id: '', description_en: '', event_date: '', location: '', total_tickets: 100 }); setPosterFile(null); setPosterPreview(null); setShowModal(true); }}>
+          <Button onClick={() => { setEditing(null); setForm({ name_id: '', name_en: '', description_id: '', description_en: '', event_date: '', location: '', total_tickets: 100, restrict_email: false, max_ticket_per_person: 2 }); setPosterFile(null); setPosterPreview(null); setShowModal(true); }}>
             <PlusIcon className="w-4 h-4 mr-2" />Tambah Event
           </Button>
         )}
@@ -182,8 +187,20 @@ export default function AdminEvents() {
                   {!event.is_active && (
                     <span className="px-2 py-0.5 text-xs bg-gray-200 text-gray-600 rounded-full">Nonaktif</span>
                   )}
+                  {!!event.restrict_email && (
+                    <span
+                      className="px-2 py-0.5 text-xs bg-amber-100 text-amber-800 rounded-full inline-flex items-center gap-1"
+                      title="Pendaftaran dibatasi ke daftar Prefix Email"
+                    >
+                      <MailIcon className="w-3 h-3" />Prefix Email
+                    </span>
+                  )}
                 </div>
                 <p className="text-sm text-gray-500">{new Date(event.event_date).toLocaleDateString('id-ID')}</p>
+                <p className="text-xs text-gray-400 inline-flex items-center gap-1 mt-0.5">
+                  <TicketIcon className="w-3 h-3" />
+                  Maks {event.max_ticket_per_person || 2} tiket/orang
+                </p>
               </div>
               <div className="flex items-center gap-2 text-sm text-gray-500">
                 <UsersIcon className="w-4 h-4" />
@@ -226,6 +243,40 @@ export default function AdminEvents() {
             <Input label="Lokasi" value={form.location} onChange={e => setForm({ ...form, location: e.target.value })} />
           </div>
           <Input label="Total Tiket" type="number" value={form.total_tickets} onChange={e => setForm({ ...form, total_tickets: e.target.value })} />
+
+          {/* Batas tiket per orang — dinamis, diatur admin per event */}
+          <Input
+            label="Maks Tiket per Orang"
+            type="number"
+            min="1"
+            max={MAX_PER_PERSON}
+            value={form.max_ticket_per_person}
+            onChange={e => setForm({ ...form, max_ticket_per_person: e.target.value })}
+            hint={`1-${MAX_PER_PERSON} orang. Pendaftaran lebih dari ini akan ditolak.`}
+          />
+
+          {/* Pembatasan prefix email — daftar prefix dikelola di menu "Prefix Email" */}
+          <div className="p-3 rounded-lg border border-dashed border-gray-300 bg-gray-50">
+            <label className="flex items-start gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                className="mt-0.5"
+                checked={!!form.restrict_email}
+                onChange={e => setForm({ ...form, restrict_email: e.target.checked })}
+              />
+              <span className="flex-1">
+                <span className="flex items-center gap-1.5 text-sm font-medium text-gray-700">
+                  <MailIcon className="w-4 h-4 text-[#002B5C]" />
+                  Batasi Prefix Email
+                </span>
+                <span className="block text-xs text-gray-500 mt-0.5">
+                  {form.restrict_email
+                    ? 'Hanya email dengan domain dari menu "Prefix Email" yang boleh mendaftar.'
+                    : 'Belum dicentang — peserta boleh memakai email apa saja.'}
+                </span>
+              </span>
+            </label>
+          </div>
           
           {/* Poster Upload - Tersedia untuk tambah & edit */}
           <div>

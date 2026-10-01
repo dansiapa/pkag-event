@@ -55,6 +55,8 @@ CREATE TABLE IF NOT EXISTS events (
     available_tickets INTEGER DEFAULT 100,
     is_active INTEGER DEFAULT 1,
     registration_open INTEGER DEFAULT 1,
+    restrict_email INTEGER DEFAULT 0,
+    max_ticket_per_person INTEGER DEFAULT 2,
     created_by INTEGER,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -85,11 +87,69 @@ CREATE TABLE IF NOT EXISTS registrations (
 CREATE TABLE IF NOT EXISTS checkin_logs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     registration_id INTEGER NOT NULL,
+    ticket_id INTEGER,
     officer_id INTEGER NOT NULL,
     action TEXT NOT NULL CHECK(action IN ('check_in', 'undo')),
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (registration_id) REFERENCES registrations(id) ON DELETE CASCADE,
     FOREIGN KEY (officer_id) REFERENCES users(id)
+);
+
+-- Satu baris per TIKET (bukan per pendaftaran)
+CREATE TABLE IF NOT EXISTS event_tickets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    registration_id INTEGER NOT NULL,
+    event_id INTEGER NOT NULL,
+    ticket_code TEXT UNIQUE NOT NULL,
+    ticket_no INTEGER DEFAULT 1,
+    status TEXT DEFAULT 'confirmed' CHECK(status IN ('confirmed', 'cancelled')),
+    check_in_status TEXT DEFAULT 'pending' CHECK(check_in_status IN ('pending', 'checked_in')),
+    checked_in_at DATETIME,
+    checked_in_by INTEGER,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (registration_id) REFERENCES registrations(id) ON DELETE CASCADE,
+    FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE
+);
+
+-- Master daftar prefix email yang diizinkan
+CREATE TABLE IF NOT EXISTS email_prefixes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    prefix TEXT UNIQUE NOT NULL COLLATE NOCASE,
+    label TEXT,
+    is_active INTEGER DEFAULT 1,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+-- ============ KONSUMSI ============
+-- Satu "sesi konsumsi" = satu momen penyajian (makan siang, coffee break, dll).
+CREATE TABLE IF NOT EXISTS consumption_sessions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    event_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    description TEXT,
+    status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open', 'closed')),
+    created_by INTEGER,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE
+);
+
+-- Barcode yang didaftarkan admin ke list konsumsi (satu per sesi).
+CREATE TABLE IF NOT EXISTS consumption_entries (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id INTEGER NOT NULL,
+    event_id INTEGER NOT NULL,
+    ticket_id INTEGER,
+    ticket_code TEXT NOT NULL,
+    attendee_name TEXT,
+    status TEXT NOT NULL DEFAULT 'ready' CHECK(status IN ('ready', 'consumed')),
+    consumed_at DATETIME,
+    consumed_by INTEGER,
+    created_by INTEGER,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (session_id) REFERENCES consumption_sessions(id) ON DELETE CASCADE,
+    FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE,
+    UNIQUE(session_id, ticket_code)
 );
 
 -- Dynamic Forms
@@ -165,6 +225,12 @@ CREATE INDEX IF NOT EXISTS idx_registrations_email ON registrations(email);
 CREATE INDEX IF NOT EXISTS idx_forms_slug ON forms(slug);
 CREATE INDEX IF NOT EXISTS idx_form_fields_form ON form_fields(form_id);
 CREATE INDEX IF NOT EXISTS idx_form_responses_form ON form_responses(form_id);
+CREATE INDEX IF NOT EXISTS idx_event_tickets_registration ON event_tickets(registration_id);
+CREATE INDEX IF NOT EXISTS idx_event_tickets_event ON event_tickets(event_id);
+CREATE INDEX IF NOT EXISTS idx_checkin_logs_ticket ON checkin_logs(ticket_id);
+CREATE INDEX IF NOT EXISTS idx_consumption_sessions_event ON consumption_sessions(event_id);
+CREATE INDEX IF NOT EXISTS idx_consumption_entries_session ON consumption_entries(session_id);
+CREATE INDEX IF NOT EXISTS idx_consumption_entries_status ON consumption_entries(status);
 
 -- Default admin (password: Pkag2026Astra)
 INSERT OR IGNORE INTO users (username, password_hash, full_name, email, role) 

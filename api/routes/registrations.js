@@ -6,8 +6,18 @@ import { validators } from '../middleware/validators.js';
 import { registrationLimiter } from '../middleware/rateLimiter.js';
 import { generateTicketCode, generateQRDataURL, generateQRBuffer } from '../utils/qr.js';
 import { sendTicketEmail, buildTicketUrl, isMailerConfigured } from '../utils/mailer.js';
+import { emailMatchesPrefix } from './emailPrefixes.js';
+import { toInt } from '../utils/coerce.js';
 
 const router = express.Router();
+
+/** Cek apakah kode tiket sudah dipakai di tabel tiket ATAU di pendaftaran. */
+const ticketCodeTaken = async (code) => {
+  const t = await db.prepare('SELECT id FROM event_tickets WHERE ticket_code = ?').get(code);
+  if (t) return true;
+  const r = await db.prepare('SELECT id FROM registrations WHERE ticket_code = ?').get(code);
+  return Boolean(r);
+};
 
 // POST /api/registrations - Public: Create registration
 router.post('/',
@@ -27,9 +37,6 @@ router.post('/',
       // Normalize phone number (remove spaces, dashes)
       const normalizedPhone = phone.replace(/[\s\-()]/g, '');
       
-      // Validate ticket count (1-2)
-      const ticketQty = Math.min(Math.max(parseInt(ticket_count) || 1, 1), 2);
-      
       // Check event exists and open
       const event = await db.prepare(`
         SELECT * FROM events WHERE id = ? AND is_active = 1 AND registration_open = 1
@@ -39,11 +46,44 @@ router.post('/',
         return res.status(404).json({ success: false, message: 'Event tidak ditemukan atau sudah ditutup' });
       }
       
+      // Validate ticket count - batas maksimal diatur admin per event
+      // (event.max_ticket_per_person), bukan angka tetap.
+      const maxPerPerson = toInt(event.max_ticket_per_person, { min: 1, max: 50, fallback: 2 });
+      const ticketQty = toInt(ticket_count, { min: 1, max: maxPerPerson, fallback: 1 });
+
       if (event.available_tickets < ticketQty) {
         return res.status(400).json({ success: false, message: `Tiket tidak cukup. Tersisa ${event.available_tickets} tiket` });
       }
+
+      // ---- Pembatasan prefix email ----
+      // Kalau event mengaktifkan pembatasan, email WAJIB domainnya ada di
+      // daftar prefix aktif. Pesan error sengaja mencantumkan prefix yang
+      // diizinkan supaya peserta tahu harus pakai domain mana.
+      if (event.restrict_email) {
+        const prefixes = await db.prepare(
+          'SELECT prefix FROM email_prefixes WHERE is_active = 1'
+        ).all();
+        const list = (prefixes || []).map(p => p.prefix).filter(Boolean);
+
+        // Tidak ada daftar prefix aktif -> tidak ada yang boleh mendaftar.
+        if (!list.length) {
+          return res.status(503).json({
+            success: false,
+            message: 'Event ini membatasi domain email, namun belum ada prefix yang diizinkan. Hubungi panitia.'
+          });
+        }
+
+        if (!emailMatchesPrefix(email, list)) {
+          return res.status(400).json({
+            success: false,
+            message: `Email harus berakhiran @${list[0]}${list.length > 1 ? ` (atau @${list.slice(1).join(', @')})` : ''}`,
+            data: { allowed_prefixes: list },
+          });
+        }
+      }
       
-      // Check existing registrations by phone for same event (max 2 tickets total)
+      // Check existing registrations by phone for same event
+      // (total kumulatif dibatasi maxPerPerson yang sama)
       let currentTickets = 0;
       try {
         const existingByPhone = await db.prepare(`
@@ -61,16 +101,19 @@ router.post('/',
         currentTickets = existingCount?.count || 0;
       }
       
-      if (currentTickets >= 2) {
-        return res.status(400).json({ success: false, message: 'Nomor HP ini sudah mendaftar 2 tiket (maksimal)' });
+      if (currentTickets >= maxPerPerson) {
+        return res.status(400).json({
+          success: false,
+          message: `Nomor HP ini sudah mendaftar ${maxPerPerson} tiket (maksimal)`
+        });
       }
       
-      if (currentTickets + ticketQty > 2) {
-        const remaining = 2 - currentTickets;
+      if (currentTickets + ticketQty > maxPerPerson) {
+        const remaining = maxPerPerson - currentTickets;
         return res.status(400).json({ success: false, message: `Nomor HP ini hanya bisa mendaftar ${remaining} tiket lagi` });
       }
       
-      // Generate unique ticket code
+      // Generate unique ticket code (kode "utama" = tiket nomor 1)
       let ticketCode;
       let existingTicket;
       do {
@@ -93,11 +136,45 @@ router.post('/',
         `).run(ticketCode, event_id, full_name, email.toLowerCase(), normalizedPhone, organization || null, notes || null);
       }
       
+      const registrationId = result.lastInsertRowid;
+
+      // ---- Buat satu baris event_tickets per tiket ----
+      // Tiap tiket punya kode + barcode sendiri sehingga bisa di-check-in
+      // secara independen (tiket 2 dari 4 tidak dianggap "sudah check-in"
+      // hanya karena tiket 1 sudah discan).
+      const ticketCodes = [];
+      try {
+        const ticketStmts = [];
+        for (let n = 1; n <= ticketQty; n++) {
+          // Tiket 1 memakai kode utama (sudah dipastikan unik di tabel registrations)
+          let code = ticketCode;
+          if (n > 1) {
+            do { code = generateTicketCode(); }
+            while (await ticketCodeTaken(code));
+          }
+          ticketCodes.push(code);
+          ticketStmts.push({
+            sql: `INSERT INTO event_tickets (registration_id, event_id, ticket_code, ticket_no, status, check_in_status)
+                  VALUES (?, ?, ?, ?, 'confirmed', 'pending')`,
+            args: [registrationId, event_id, code, n],
+          });
+        }
+        await db.batch(ticketStmts, 'write');
+      } catch (e) {
+        // Jangan gagalkan pendaftaran kalau tabel tiket bermasalah —
+        // peserta tetap harus mendapat tiketnya (minimal tiket utama).
+        console.error('Create event_tickets error:', e);
+        ticketCodes.length = 0;
+        ticketCodes.push(ticketCode);
+      }
+      
       // Update available tickets
       await db.prepare('UPDATE events SET available_tickets = available_tickets - ? WHERE id = ?').run(ticketQty, event_id);
       
-      // Generate QR code
-      const qrCode = await generateQRDataURL(ticketCode);
+      // Generate QR codes (satu per tiket)
+      const qrCodes = await Promise.all(
+        ticketCodes.map(code => generateQRDataURL(code))
+      );
       
       // Kirim email e-tiket (kegagalan email tidak membatalkan pendaftaran)
       const emailResult = await sendTicketEmail({
@@ -106,18 +183,20 @@ router.post('/',
         eventName: event.name_id || event.name_en,
         eventDate: event.event_date,
         location: event.location,
-        ticketCode,
-        ticketCount: ticketQty
+        tickets: ticketCodes.map((code, i) => ({ code, no: i + 1 })),
+        ticketCount: ticketQty,
       });
       
       res.status(201).json({
         success: true,
         message: 'Pendaftaran berhasil',
         data: {
-          id: result.lastInsertRowid,
+          id: registrationId,
           ticket_code: ticketCode,
           ticket_count: ticketQty,
-          qr_code: qrCode,
+          qr_code: qrCodes[0],
+          ticket_codes: ticketCodes,
+          qr_codes: qrCodes,
           ticket_url: buildTicketUrl(ticketCode),
           email_sent: emailResult.sent,
           email_error: emailResult.sent ? null : emailResult.error,
@@ -132,28 +211,65 @@ router.post('/',
   }
 );
 
-// GET /api/registrations/ticket/:code - Public: Get ticket by code
-router.get('/ticket/:code', validators.ticketCode, handleValidationErrors, async (req, res) => {
-  try {
-    const { code } = req.params;
-    
+// Helper: cari tiket pada tabel event_tickets, dengan fallback ke baris
+// `registrations` lama yang belum punya baris tiket (mis. data sebelum
+// migrasi, atau pendaftaran yang gagal membuat baris tiket).
+async function findTicket(code) {
+  const ticket = await db.prepare('SELECT * FROM event_tickets WHERE ticket_code = ?').get(code);
+  if (ticket) {
     const registration = await db.prepare(`
       SELECT r.*, e.name_id as event_name_id, e.name_en as event_name_en,
              e.event_date, e.location, e.poster_path
       FROM registrations r
       JOIN events e ON r.event_id = e.id
-      WHERE r.ticket_code = ?
-    `).get(code);
+      WHERE r.id = ?
+    `).get(ticket.registration_id);
+    if (registration) return { registration, ticket };
+  }
+
+  const registration = await db.prepare(`
+    SELECT r.*, e.name_id as event_name_id, e.name_en as event_name_en,
+           e.event_date, e.location, e.poster_path
+    FROM registrations r
+    JOIN events e ON r.event_id = e.id
+    WHERE r.ticket_code = ?
+  `).get(code);
+  if (registration) return { registration, ticket: null };
+  return null;
+}
+
+// GET /api/registrations/ticket/:code - Public: Get ticket by code
+router.get('/ticket/:code', validators.ticketCode, handleValidationErrors, async (req, res) => {
+  try {
+    const { code } = req.params;
     
-    if (!registration) {
+    const found = await findTicket(code);
+    if (!found) {
       return res.status(404).json({ success: false, message: 'Ticket not found' });
     }
+    const { registration, ticket } = found;
     
     const qrCode = await generateQRDataURL(code);
     
+    // Sertakan daftar semua tiket pada pendaftaran ini supaya halaman e-tiket
+    // bisa menampilkan "Tiket 2 dari 4" beserta statusnya.
+    const siblingTickets = await db.prepare(`
+      SELECT ticket_code, ticket_no, check_in_status, checked_in_at
+      FROM event_tickets
+      WHERE registration_id = ?
+      ORDER BY ticket_no ASC
+    `).all(registration.id);
+    
     res.json({
       success: true,
-      data: { ...registration, qr_code: qrCode }
+      data: {
+        ...registration,
+        qr_code: qrCode,
+        ticket_count: registration.ticket_count || siblingTickets.length || 1,
+        current_ticket_no: ticket?.ticket_no ?? 1,
+        current_ticket_status: ticket?.check_in_status ?? registration.check_in_status,
+        tickets: siblingTickets,
+      }
     });
   } catch (err) {
     console.error('Ticket fetch error:', err);
@@ -166,8 +282,8 @@ router.get('/ticket/:code/qr.png', validators.ticketCode, handleValidationErrors
   try {
     const { code } = req.params;
     
-    const registration = await db.prepare('SELECT id FROM registrations WHERE ticket_code = ?').get(code);
-    if (!registration) {
+    const found = await findTicket(code);
+    if (!found) {
       return res.status(404).json({ success: false, message: 'Ticket not found' });
     }
     
@@ -212,10 +328,24 @@ router.get('/admin/all', authenticateToken, requireAdmin, async (req, res) => {
     if (event_id) {
       query += ` WHERE r.event_id = ?`;
       const registrations = await db.prepare(query + ' ORDER BY r.created_at DESC').all(event_id);
-      return res.json({ success: true, data: registrations });
+      const all = registrations;
+      // Sertakan daftar tiket per pendaftaran (kode + status check-in per tiket)
+      for (const r of all) {
+        r.tickets = await db.prepare(`
+          SELECT ticket_code, ticket_no, check_in_status, checked_in_at
+          FROM event_tickets WHERE registration_id = ? ORDER BY ticket_no ASC
+        `).all(r.id);
+      }
+      return res.json({ success: true, data: all });
     }
     
     const registrations = await db.prepare(query + ' ORDER BY r.created_at DESC').all();
+    for (const r of registrations) {
+      r.tickets = await db.prepare(`
+        SELECT ticket_code, ticket_no, check_in_status, checked_in_at
+        FROM event_tickets WHERE registration_id = ? ORDER BY ticket_no ASC
+      `).all(r.id);
+    }
     res.json({ success: true, data: registrations });
   } catch (err) {
     console.error('Admin registrations error:', err);
@@ -234,28 +364,51 @@ router.get('/admin/export/:eventId', authenticateToken, requireAdmin, async (req
     }
     
     const registrations = await db.prepare(`
-      SELECT ticket_code, full_name, email, phone, organization, ticket_count, 
+      SELECT id, ticket_code, full_name, email, phone, organization, ticket_count, 
              status, check_in_status, created_at
       FROM registrations 
       WHERE event_id = ? 
       ORDER BY created_at ASC
     `).all(eventId);
+
+    // Ambil semua tiket event ini sekali saja, lalu kelompokkan per pendaftaran
+    const allTickets = await db.prepare(`
+      SELECT registration_id, ticket_code, ticket_no, check_in_status, checked_in_at
+      FROM event_tickets WHERE event_id = ? ORDER BY ticket_no ASC
+    `).all(eventId);
+    const ticketsByReg = new Map();
+    for (const t of allTickets) {
+      if (!ticketsByReg.has(t.registration_id)) ticketsByReg.set(t.registration_id, []);
+      ticketsByReg.get(t.registration_id).push(t);
+    }
     
-    // Generate CSV
-    const headers = ['Kode Tiket', 'Nama', 'Email', 'No HP', 'Organisasi', 'Jumlah Tiket', 'Status', 'Check-in', 'Tanggal Daftar'];
-    const rows = registrations.map(r => [
-      r.ticket_code,
-      r.full_name,
-      r.email,
-      r.phone || '-',
-      r.organization || '-',
-      r.ticket_count || 1,
-      r.status,
-      r.check_in_status,
-      r.created_at
-    ]);
+    // Generate CSV - satu baris per TIKET (bukan per pendaftaran) supaya
+    // rekap kehadiran per orang bisa dilakukan langsung di Excel.
+    const headers = ['Kode Tiket', 'No Tiket', 'Nama', 'Email', 'No HP', 'Organisasi', 'Status', 'Check-in', 'Waktu Check-in', 'Tanggal Daftar'];
+    const rows = registrations.flatMap(r => {
+      const list = ticketsByReg.get(r.id);
+      const tickets = list?.length
+        ? list
+        // Fallback: pendaftaran tanpa baris tiket -> pakai kode utama.
+        : [{ ticket_code: r.ticket_code, ticket_no: 1, check_in_status: r.check_in_status, checked_in_at: null }];
+      return tickets.map(t => [
+        t.ticket_code,
+        `${t.ticket_no || 1}/${r.ticket_count || 1}`,
+        r.full_name,
+        r.email,
+        r.phone || '-',
+        r.organization || '-',
+        r.status,
+        t.check_in_status === 'checked_in' ? 'Hadir' : 'Pending',
+        t.checked_in_at || '-',
+        r.created_at
+      ]);
+    });
     
-    const csv = [headers.join(','), ...rows.map(r => r.map(v => `"${v}"`).join(','))].join('\n');
+    const csv = [
+      headers.join(','),
+      ...rows.map(r => r.map(v => `"${String(v ?? '')}"`).join(','))
+    ].join('\n');
     
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="registrations-${event.name_en.replace(/\s+/g, '-')}.csv"`);

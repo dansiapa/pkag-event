@@ -19,7 +19,14 @@ export default function Scanner() {
   const [cameraError, setCameraError] = useState(null);
   const [cameras, setCameras] = useState([]);
   const [selectedCamera, setSelectedCamera] = useState('');
+  // Mode scan: 'checkin' (kehadiran) atau 'consumption' (pengambilan konsumsi).
+  const [mode, setMode] = useState('checkin');
+  // Sesi konsumsi yang sedang dibuka usher.
+  const [sessions, setSessions] = useState([]);
+  const [sessionId, setSessionId] = useState('');
   const scannerRef = useRef(null);
+
+  const activeSession = sessions.find(s => String(s.id) === String(sessionId));
 
   useEffect(() => { checkAuth(); }, []);
   
@@ -43,6 +50,18 @@ export default function Scanner() {
     if (selectedEvent) fetchStats();
   }, [selectedEvent]);
 
+  // Ambil sesi konsumsi milik event terpilih untuk mode konsumsi.
+  useEffect(() => {
+    if (mode !== 'consumption' || !selectedEvent) { setSessions([]); setSessionId(''); return; }
+    api.get(`/consumption/sessions?event_id=${selectedEvent}`)
+      .then(res => {
+        const open = (res.data.data || []).filter(s => s.status === 'open');
+        setSessions(open);
+        setSessionId(open.length === 1 ? String(open[0].id) : '');
+      })
+      .catch(() => setSessions([]));
+  }, [selectedEvent, mode]);
+
   const fetchStats = async () => {
     if (!selectedEvent) return;
     try {
@@ -52,9 +71,15 @@ export default function Scanner() {
     } catch (err) { console.error(err); }
   };
 
+  const canScan = selectedEvent && (mode === 'checkin' || !!sessionId);
+
   const startScanner = async () => {
     if (!selectedEvent) {
       toast.error('Pilih event terlebih dahulu');
+      return;
+    }
+    if (mode === 'consumption' && !sessionId) {
+      toast.error('Pilih sesi konsumsi terlebih dahulu');
       return;
     }
     
@@ -111,6 +136,40 @@ export default function Scanner() {
 
   const processCheckin = async (code) => {
     if (!code || !selectedEvent) return;
+
+    // --- Mode KONSUMSI: barcode yang sama, dicek ke daftar sesi ---
+    if (mode === 'consumption') {
+      if (!sessionId) { toast.error('Pilih sesi konsumsi terlebih dahulu'); return; }
+      setProcessing(true);
+      try {
+        const res = await api.post(`/consumption/sessions/${sessionId}/scan`, { code: code.trim().toUpperCase() });
+        const d = res.data.data || {};
+        setResult({
+          type: 'success',
+          data: { ...d, full_name: d.full_name, session_name: d.session_name },
+          message: `Konsumsi ${d.session_name || ''} tercatat!`.trim(),
+        });
+        toast.success('Konsumsi tercatat!');
+        // Refresh daftar sesi supaya angka taken/terdaftar terbaru.
+        api.get(`/consumption/sessions?event_id=${selectedEvent}`)
+          .then(r => setSessions((r.data.data || []).filter(s => s.status === 'open')))
+          .catch(() => {});
+      } catch (err) {
+        const d = err.response?.data;
+        if (d?.status === 'already_consumed') {
+          setResult({ type: 'warning', data: d?.data, message: d?.message || 'Sudah diambil konsumsi' });
+        } else if (d?.status === 'not_registered') {
+          setResult({ type: 'error', data: d?.data, message: d?.message || 'Barcode belum terdaftar' });
+        } else if (d?.status === 'closed') {
+          setResult({ type: 'error', data: null, message: d?.message || 'Sesi sudah ditutup' });
+        } else {
+          setResult({ type: 'error', data: d?.data, message: d?.message || 'Gagal scan konsumsi' });
+        }
+      } finally { setProcessing(false); }
+      return;
+    }
+
+    // --- Mode KEHADIRAN ---
     setProcessing(true);
     try {
       const res = await api.post(`/checkin/${selectedEvent}/${code}`);
@@ -154,10 +213,37 @@ export default function Scanner() {
         <Link to="/admin" className="p-2 hover:bg-slate-100 rounded-lg">
           <ArrowLeftIcon className="w-5 h-5 text-slate-600" />
         </Link>
-        <h1 className="font-semibold text-slate-900">Scanner Check-in</h1>
+        <h1 className="font-semibold text-slate-900">
+          {mode === 'consumption' ? 'Scan Konsumsi' : 'Scanner Check-in'}
+        </h1>
       </div>
 
       <div className="max-w-lg mx-auto p-4">
+        {/* Mode toggle: kehadiran vs konsumsi */}
+        <div className="grid grid-cols-2 gap-2 mb-4">
+          <button
+            type="button"
+            onClick={() => { setMode('checkin'); setResult(null); }}
+            className={`px-4 py-3 rounded-lg text-sm font-semibold border transition-colors ${
+              mode === 'checkin'
+                ? 'bg-[#002B5C] text-white border-[#002B5C]'
+                : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'
+            }`}
+          >
+            Kehadiran
+          </button>
+          <button
+            type="button"
+            onClick={() => { setMode('consumption'); setResult(null); }}
+            className={`px-4 py-3 rounded-lg text-sm font-semibold border transition-colors ${
+              mode === 'consumption'
+                ? 'bg-[#002B5C] text-white border-[#002B5C]'
+                : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'
+            }`}
+          >
+            Konsumsi
+          </button>
+        </div>
         {/* HTTPS Warning */}
         {!isHttps && (
           <div className="mb-4 p-3 bg-yellow-50 border border-yellow-200 rounded-lg flex gap-3">
@@ -181,11 +267,45 @@ export default function Scanner() {
             {events.map(e => <option key={e.id} value={e.id}>{e.name_id || e.name_en}</option>)}
           </select>
           
-          {stats && (
+          {mode === 'checkin' && stats && (
             <div className="mt-3 pt-3 border-t border-slate-100 flex justify-between text-sm">
               <span className="text-slate-500">Check-in</span>
               <span className="font-medium text-slate-900">{stats.checked_in} / {stats.total}</span>
             </div>
+          )}
+
+          {mode === 'consumption' && (
+            <>
+              <div className="mt-3 pt-3 border-t border-slate-100">
+                <label className="block text-sm font-medium text-slate-700 mb-2">Sesi Konsumsi</label>
+                {!sessions.length ? (
+                  <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-2">
+                    Belum ada sesi konsumsi yang terbuka untuk event ini. Hubungi admin.
+                  </p>
+                ) : (
+                  <select
+                    value={sessionId}
+                    onChange={e => setSessionId(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                  >
+                    <option value="">-- Pilih Sesi --</option>
+                    {sessions.map(s => (
+                      <option key={s.id} value={s.id}>
+                        {s.name} ({s.summary?.consumed || 0}/{s.summary?.registered || 0})
+                      </option>
+                    ))}
+                  </select>
+                )}
+                {activeSession?.summary && (
+                  <div className="mt-2 flex justify-between text-xs text-slate-500">
+                    <span>Sudah diambil</span>
+                    <span className="font-medium text-slate-800">
+                      {activeSession.summary.consumed} / {activeSession.summary.registered}
+                    </span>
+                  </div>
+                )}
+              </div>
+            </>
           )}
         </Card>
 
@@ -206,7 +326,7 @@ export default function Scanner() {
         )}
 
         {/* Manual Input */}
-        {selectedEvent && (
+        {canScan && (
           <Card className="p-4 mb-4">
             <label className="block text-sm font-medium text-slate-700 mb-2">Input Manual</label>
             <form onSubmit={handleManualCheckin} className="flex gap-2">
@@ -243,7 +363,7 @@ export default function Scanner() {
             <div className="text-center py-8">
               <CameraIcon className="w-16 h-16 mx-auto text-slate-300 mb-4" />
               <p className="text-slate-500 mb-4">Scan QR code atau gunakan input manual</p>
-              <Button onClick={startScanner} disabled={!selectedEvent || !isHttps}>
+              <Button onClick={startScanner} disabled={!canScan || !isHttps}>
                 <CameraIcon className="w-4 h-4 mr-2" />Mulai Scan
               </Button>
               {!isHttps && (
@@ -267,7 +387,16 @@ export default function Scanner() {
               {result.type === 'warning' && <AlertCircleIcon className="w-16 h-16 mx-auto text-yellow-500 mb-4" />}
               {result.type === 'error' && <XCircleIcon className="w-16 h-16 mx-auto text-red-500 mb-4" />}
               
-              {result.data?.full_name && <p className="font-semibold text-lg">{result.data.full_name}</p>}
+              {result.data?.full_name && (
+                <p className="font-semibold text-lg">
+                  {result.data.full_name}
+                  {result.data?.ticket_count > 1 && (
+                    <span className="block text-sm font-normal text-slate-500 mt-0.5">
+                      Tiket {result.data.ticket_no || 1} dari {result.data.ticket_count}
+                    </span>
+                  )}
+                </p>
+              )}
               {result.data?.organization && <p className="text-slate-500 text-sm">{result.data.organization}</p>}
               <p className={`mt-2 font-medium ${result.type === 'success' ? 'text-green-600' : result.type === 'warning' ? 'text-yellow-600' : 'text-red-600'}`}>
                 {result.message}
@@ -283,8 +412,8 @@ export default function Scanner() {
           )}
         </Card>
 
-        {/* Recent Checkins */}
-        {recentCheckins.length > 0 && (
+        {/* Recent Checkins — hanya relevan di mode kehadiran */}
+        {mode === 'checkin' && recentCheckins.length > 0 && (
           <Card className="p-4">
             <div className="flex items-center gap-2 mb-3">
               <Users className="w-4 h-4 text-slate-500" />
@@ -293,7 +422,10 @@ export default function Scanner() {
             <div className="space-y-2 max-h-48 overflow-y-auto">
               {recentCheckins.map((c, i) => (
                 <div key={i} className="flex justify-between items-center text-sm py-2 border-b border-slate-100 last:border-0">
-                  <span className="font-medium text-slate-900">{c.full_name}</span>
+                  <span className="font-medium text-slate-900">
+                    {c.full_name}
+                    {c.ticket_no > 1 && <span className="text-slate-400 font-normal"> - tiket {c.ticket_no}</span>}
+                  </span>
                   <span className="text-slate-400 text-xs">
                     {new Date(c.checked_in_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
                   </span>

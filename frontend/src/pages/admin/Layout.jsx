@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { LayoutDashboardIcon, CalendarIcon, ImageIcon, UsersIcon, SettingsIcon, LogOutIcon, MenuIcon, XIcon, QrCodeIcon, ClipboardListIcon, PaletteIcon, FileTextIcon } from '../../components/icons';
+import { LayoutDashboardIcon, CalendarIcon, ImageIcon, UsersIcon, SettingsIcon, LogOutIcon, MenuIcon, XIcon, QrCodeIcon, ClipboardListIcon, PaletteIcon, FileTextIcon, MailIcon, UtensilsIcon } from '../../components/icons';
 import { useAuthStore } from '../../hooks/useAuth';
 
 // Menu items with role access
@@ -8,6 +8,8 @@ import { useAuthStore } from '../../hooks/useAuth';
 const allMenuItems = [
   { path: '/admin', icon: LayoutDashboardIcon, label: 'Dashboard', roles: ['admin', 'officer'] },
   { path: '/admin/events', icon: CalendarIcon, label: 'Event', roles: ['admin', 'officer'] },
+  { path: '/admin/consumption', icon: UtensilsIcon, label: 'Konsumsi', roles: ['admin'] },
+  { path: '/admin/email-prefixes', icon: MailIcon, label: 'Prefix Email', roles: ['admin'] },
   { path: '/admin/registrations', icon: ClipboardListIcon, label: 'Pendaftaran', roles: ['admin', 'officer'] },
   { path: '/admin/forms', icon: FileTextIcon, label: 'Forms', roles: ['admin', 'officer'] },
   { path: '/admin/gallery', icon: ImageIcon, label: 'Galeri', roles: ['admin', 'officer'] },

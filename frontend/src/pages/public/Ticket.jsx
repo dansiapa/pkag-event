@@ -55,7 +55,12 @@ export default function Ticket() {
   if (!ticket) return <div className="min-h-screen flex items-center justify-center"><p>Ticket not found</p></div>;
 
   const eventName = language === 'id' ? ticket.event_name_id : ticket.event_name_en;
-  const isCheckedIn = ticket.check_in_status === 'checked_in';
+  // Status dibaca dari TIKET yang sedang dibuka (bukan dari baris pendaftaran),
+  // supaya tiap barcode punya statusnya sendiri.
+  const isCheckedIn = (ticket.current_ticket_status || ticket.check_in_status) === 'checked_in';
+  const totalTickets = ticket.ticket_count || 1;
+  const currentNo = ticket.current_ticket_no || 1;
+  const siblingTickets = ticket.tickets || [];
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-blue-600 to-indigo-600">
@@ -70,6 +75,11 @@ export default function Ticket() {
 
           {/* QR Code */}
           <div className="p-8 flex flex-col items-center border-b border-dashed">
+            {totalTickets > 1 && (
+              <p className="mb-3 text-sm font-semibold text-indigo-700">
+                Tiket {currentNo} dari {totalTickets}
+              </p>
+            )}
             {ticket.qr_code && (
               <div className="p-4 bg-white rounded-2xl shadow-lg hover:scale-105 transition-transform">
                 <img src={ticket.qr_code} alt="QR Code" className="w-48 h-48" />
@@ -85,6 +95,34 @@ export default function Ticket() {
               </Button>
             </div>
           </div>
+
+          {/* Tiket lain dalam pemesanan yang sama */}
+          {siblingTickets.length > 1 && (
+            <div className="px-6 pt-6">
+              <p className="text-sm font-medium text-gray-700 mb-2">Tiket lainnya</p>
+              <div className="space-y-1.5">
+                {siblingTickets.map(t => {
+                  const isCurrent = Number(t.ticket_no) === currentNo;
+                  return (
+                    <a
+                      key={t.ticket_no}
+                      href={`/ticket/${t.ticket_code}`}
+                      className={`flex items-center justify-between px-3 py-2 rounded-lg text-xs border transition-colors ${
+                        isCurrent ? 'border-indigo-300 bg-indigo-50 font-semibold text-indigo-800'
+                                 : 'border-gray-200 hover:bg-gray-50 text-gray-600'
+                      }`}
+                    >
+                      <span>Tiket {t.ticket_no}</span>
+                      <span className="font-mono">{t.ticket_code}</span>
+                      <span className={t.check_in_status === 'checked_in' ? 'text-green-600' : 'text-gray-400'}>
+                        {t.check_in_status === 'checked_in' ? 'Hadir' : 'Pending'}
+                      </span>
+                    </a>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {/* Details */}
           <div className="p-6 space-y-4">

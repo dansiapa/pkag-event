@@ -32,10 +32,15 @@ export default function AdminRegistrations() {
 
   const filtered = registrations.filter(r => 
     r.full_name.toLowerCase().includes(search.toLowerCase()) ||
-    r.phone?.includes(search) || r.ticket_code.includes(search.toUpperCase())
+    r.phone?.includes(search) || r.ticket_code.includes(search.toUpperCase()) ||
+    (r.tickets || []).some(t => t.ticket_code.includes(search.toUpperCase()))
   );
-  const stats = { total: registrations.length, tickets: registrations.reduce((s, r) => s + (r.ticket_count || 1), 0),
-    checkedIn: registrations.filter(r => r.check_in_status === 'checked_in').length };
+  const totalTickets = registrations.reduce((s, r) => s + (r.tickets?.length || r.ticket_count || 1), 0);
+  const checkedIn = registrations.reduce((s, r) => 
+    s + (r.tickets?.length 
+      ? r.tickets.filter(t => t.check_in_status === 'checked_in').length 
+      : (r.check_in_status === 'checked_in' ? (r.ticket_count || 1) : 0)), 0);
+  const stats = { total: registrations.length, tickets: totalTickets, checkedIn };
 
   if (loading && !events.length) return <div className="flex justify-center py-20"><Loading size="lg" /></div>;
 
@@ -74,18 +79,47 @@ export default function AdminRegistrations() {
             <thead className="bg-gray-50 border-b"><tr>
               {['Kode','Nama','No HP','Email','Tiket','Status'].map(h => <th key={h} className="px-4 py-3 text-left font-medium">{h}</th>)}
             </tr></thead>
-            <tbody className="divide-y">{filtered.map(r => (
+            <tbody className="divide-y">{filtered.map(r => {
+              const tickets = r.tickets?.length ? r.tickets : [{ ticket_code: r.ticket_code, ticket_no: 1, check_in_status: r.check_in_status }];
+              return (
               <tr key={r.id} className="hover:bg-gray-50">
-                <td className="px-4 py-3 font-mono text-xs">{r.ticket_code}</td>
+                <td className="px-4 py-3">
+                  <p className="font-mono text-xs">{r.ticket_code}</p>
+                  {tickets.length > 1 && (
+                    <div className="mt-1 space-y-0.5">
+                      {tickets.map(t => (
+                        <p key={t.ticket_no} className="font-mono text-[11px] text-gray-500">
+                          #{t.ticket_no} {t.ticket_code}
+                          {t.check_in_status === 'checked_in' && <span className="text-green-600 ml-1">✓</span>}
+                        </p>
+                      ))}
+                    </div>
+                  )}
+                </td>
                 <td className="px-4 py-3 font-medium">{r.full_name}</td>
                 <td className="px-4 py-3">{r.phone}</td>
                 <td className="px-4 py-3">{r.email}</td>
                 <td className="px-4 py-3 text-center">{r.ticket_count || 1}</td>
-                <td className="px-4 py-3">{r.check_in_status === 'checked_in' ? 
-                  <span className="px-2 py-1 rounded-full text-xs bg-green-100 text-green-700">Hadir</span> : 
-                  <span className="px-2 py-1 rounded-full text-xs bg-gray-100">Pending</span>}</td>
+                <td className="px-4 py-3">
+                  {(() => {
+                    const done = tickets.filter(t => t.check_in_status === 'checked_in').length;
+                    if (tickets.length === 1) {
+                      return done === 1
+                        ? <span className="px-2 py-1 rounded-full text-xs bg-green-100 text-green-700">Hadir</span>
+                        : <span className="px-2 py-1 rounded-full text-xs bg-gray-100">Pending</span>;
+                    }
+                    const cls = done === tickets.length ? 'bg-green-100 text-green-700'
+                      : done > 0 ? 'bg-amber-100 text-amber-700' : 'bg-gray-100 text-gray-600';
+                    return (
+                      <span className={`px-2 py-1 rounded-full text-xs font-medium whitespace-nowrap ${cls}`}>
+                        {done}/{tickets.length} hadir
+                      </span>
+                    );
+                  })()}
+                </td>
               </tr>
-            ))}</tbody>
+              );
+            })}</tbody>
           </table></Card>
         )}
       </>)}

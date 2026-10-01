@@ -70,7 +70,10 @@ export const validators = {
       .isLength({ max: config.validation.maxTextLength }),
     body('ticket_count')
       .optional()
-      .isInt({ min: 1, max: 2 }).withMessage('Jumlah tiket 1-2')
+      // Batas maksimum TIDAK dikunci di sini: nilainya per-event
+      // (events.max_ticket_per_person) dan divalidasi di route registrations
+      // agar pesannya bisa menyebut batas EVENT yang spesifik.
+      .isInt({ min: 1, max: 50 }).withMessage('Jumlah tiket tidak valid')
   ],
   
   // ID param
