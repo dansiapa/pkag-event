@@ -2,15 +2,21 @@ import { useState, useEffect, useCallback } from 'react';
 import { Card, Loading, toast } from '../../components/ui';
 import {
   ClipboardListIcon, CheckCircleIcon, ClockIcon, RefreshIcon, ScanLineIcon,
+  LogOutIcon,
 } from '../../components/icons';
+import { Link, useNavigate } from 'react-router-dom';
 import absensiApi from '../../utils/absensiApi';
+import { useAbsensiAuthStore } from '../../hooks/useAbsensiAuth';
 import { formatWib } from '../../utils/wib';
 
 export default function AbsensiMyAttendance() {
+  const navigate = useNavigate();
+  const { logout } = useAbsensiAuthStore();
   const [records, setRecords] = useState([]);
   const [summary, setSummary] = useState({ attended: 0, total_points: 0 });
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
 
   const fetchRecords = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
@@ -33,10 +39,18 @@ export default function AbsensiMyAttendance() {
 
   useEffect(() => { fetchRecords(); }, [fetchRecords]);
 
+  /** Keluar dari modul absensi. */
+  const handleLogout = async () => {
+    if (loggingOut) return;
+    setLoggingOut(true);
+    await logout();
+    navigate('/absensi/login', { replace: true });
+  };
+
   return (
     <div className="min-h-screen bg-gray-50">
       <div className="max-w-md mx-auto px-4 py-6">
-        <div className="flex items-center justify-between mb-5">
+        <div className="flex items-center justify-between mb-1">
           <div>
             <h1 className="text-2xl font-bold text-gray-900 inline-flex items-center gap-2">
               <ClipboardListIcon className="w-6 h-6 text-[#002B5C]" />Absensi Saya
@@ -49,6 +63,25 @@ export default function AbsensiMyAttendance() {
             title="Muat ulang"
           >
             <RefreshIcon className={`w-5 h-5 ${refreshing ? 'animate-spin' : ''}`} />
+          </button>
+        </div>
+
+        {/* Halaman berdiri sendiri (tanpa sidebar) — navigasi + logout */}
+        <div className="flex items-center justify-between gap-2 mb-5">
+          <Link
+            to="/absensi/scan"
+            className="inline-flex items-center gap-2 px-3 py-2 text-sm font-medium text-[#002B5C] bg-white border-2 border-gray-200 rounded-lg hover:bg-gray-50"
+          >
+            <ScanLineIcon className="w-4 h-4" />
+            Scan Absensi
+          </Link>
+          <button
+            onClick={handleLogout}
+            disabled={loggingOut}
+            className="inline-flex items-center gap-2 px-3 py-2 text-sm font-medium text-white bg-[#E31937] rounded-lg hover:bg-[#c41530] transition-colors disabled:opacity-50"
+          >
+            <LogOutIcon className="w-4 h-4" />
+            {loggingOut ? 'Memproses...' : 'Keluar'}
           </button>
         </div>
 

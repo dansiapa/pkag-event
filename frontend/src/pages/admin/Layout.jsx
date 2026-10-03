@@ -20,6 +20,7 @@ const allMenuItems = [
 
 export default function AdminLayout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
   const { user, logout } = useAuthStore();
@@ -30,9 +31,17 @@ export default function AdminLayout() {
   // Filter menu based on user role
   const menuItems = allMenuItems.filter(item => item.roles.includes(userRole));
 
-  const handleLogout = () => {
-    logout();
-    navigate('/admin/login');
+  // Tunggu POST /auth/logout selesai supaya sesi di server benar-benar dicabut
+  // sebelum pindah halaman (tidak hanya cleaning state di browser).
+  const handleLogout = async () => {
+    if (loggingOut) return;
+    setLoggingOut(true);
+    try {
+      await logout();
+    } finally {
+      setSidebarOpen(false);
+      navigate('/admin/login', { replace: true });
+    }
   };
 
   const isActive = (path) => {
@@ -55,6 +64,25 @@ export default function AdminLayout() {
           <MenuIcon className="w-5 h-5" />
         </button>
         <span className="ml-3 font-bold text-white">PKAG Admin</span>
+        <div className="ml-auto flex items-center gap-1">
+          <Link
+            to="/officer/scanner"
+            className="p-2 text-white/80 hover:text-white hover:bg-white/10 rounded-lg transition-colors"
+            title="Scanner"
+          >
+            <QrCodeIcon className="w-5 h-5" />
+          </Link>
+          {/* Tombol logout langsung di header agar mudah dijangkau di HP */}
+          <button
+            onClick={handleLogout}
+            disabled={loggingOut}
+            className="p-2 text-white/80 hover:text-white hover:bg-[#E31937] rounded-lg transition-colors disabled:opacity-50"
+            title="Keluar"
+            aria-label="Keluar"
+          >
+            <LogOutIcon className="w-5 h-5" />
+          </button>
+        </div>
       </div>
 
       {/* Sidebar Overlay */}
@@ -62,8 +90,9 @@ export default function AdminLayout() {
         <div onClick={() => setSidebarOpen(false)} className="lg:hidden fixed inset-0 bg-black/50 z-40" />
       )}
 
-      {/* Sidebar */}
-      <aside className={`fixed top-0 left-0 h-full w-64 bg-[#002B5C] z-50 transform transition-transform lg:translate-x-0 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}>
+      {/* Sidebar — flex column: nav di tengah bisa di-scroll, blok user + logout
+          tetap menempel di bawah sehingga tidak pernah tertutup menu. */}
+      <aside className={`fixed top-0 left-0 h-full w-64 bg-[#002B5C] z-50 flex flex-col transform transition-transform lg:translate-x-0 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}>
         {/* Red accent line */}
         <div className="h-1 bg-[#E31937]" />
         
@@ -79,7 +108,7 @@ export default function AdminLayout() {
           </button>
         </div>
 
-        <nav className="px-3 mt-2 space-y-1">
+        <nav className="px-3 mt-2 space-y-1 flex-1 overflow-y-auto">
           {menuItems.map((item) => (
             <Link
               key={item.path}
@@ -112,7 +141,7 @@ export default function AdminLayout() {
           </div>
         </nav>
 
-        <div className="absolute bottom-0 left-0 right-0 p-4 border-t border-white/10">
+        <div className="shrink-0 p-4 border-t border-white/10 bg-[#002B5C]">
           <div className="flex items-center gap-3 px-3 py-2 mb-2">
             <div className="w-10 h-10 bg-[#E31937] rounded-full flex items-center justify-center">
               <span className="text-white font-semibold">{user?.fullName?.[0] || 'A'}</span>
@@ -124,10 +153,11 @@ export default function AdminLayout() {
           </div>
           <button
             onClick={handleLogout}
-            className="flex items-center gap-3 w-full px-4 py-2.5 text-sm font-medium text-white/70 hover:bg-[#E31937] hover:text-white rounded-lg transition-all duration-200"
+            disabled={loggingOut}
+            className="flex items-center gap-3 w-full px-4 py-2.5 text-sm font-medium text-white/70 hover:bg-[#E31937] hover:text-white rounded-lg transition-all duration-200 disabled:opacity-50"
           >
             <LogOutIcon className="w-5 h-5" />
-            <span>Keluar</span>
+            <span>{loggingOut ? 'Memproses...' : 'Keluar'}</span>
           </button>
         </div>
       </aside>

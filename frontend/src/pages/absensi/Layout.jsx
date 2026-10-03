@@ -25,6 +25,7 @@ const roleDisplay = {
 
 export default function AbsensiLayout({ children }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
   const [clock, setClock] = useState(wibNowTime());
   const location = useLocation();
   const navigate = useNavigate();
@@ -40,8 +41,14 @@ export default function AbsensiLayout({ children }) {
   }, []);
 
   const handleLogout = async () => {
-    await logout();
-    navigate('/absensi/login', { replace: true });
+    if (loggingOut) return;
+    setLoggingOut(true);
+    try {
+      await logout();
+    } finally {
+      setSidebarOpen(false);
+      navigate('/absensi/login', { replace: true });
+    }
   };
 
   const isActive = (path) => {
@@ -66,14 +73,26 @@ export default function AbsensiLayout({ children }) {
           <MenuIcon className="w-5 h-5" />
         </button>
         <span className="font-bold text-white">Absensi PKAG</span>
-        <span className="text-white/70 text-xs font-mono">{clock}</span>
+        <div className="ml-auto flex items-center gap-2">
+          <span className="text-white/70 text-xs font-mono">{clock}</span>
+          {/* Tombol logout langsung di header agar mudah dijangkau di HP */}
+          <button
+            onClick={handleLogout}
+            disabled={loggingOut}
+            className="p-2 text-white/80 hover:text-white hover:bg-[#E31937] rounded-lg transition-colors disabled:opacity-50"
+            title="Keluar"
+            aria-label="Keluar"
+          >
+            <LogOutIcon className="w-5 h-5" />
+          </button>
+        </div>
       </div>
 
       {sidebarOpen && (
         <div onClick={() => setSidebarOpen(false)} className="lg:hidden fixed inset-0 bg-black/50 z-40" />
       )}
 
-      <aside className={`fixed top-0 left-0 h-full w-64 bg-[#002B5C] z-50 transform transition-transform lg:translate-x-0 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}>
+      <aside className={`fixed top-0 left-0 h-full w-64 bg-[#002B5C] z-50 flex flex-col transform transition-transform lg:translate-x-0 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}>
         <div className="h-1 bg-[#E31937]" />
 
         <div className="p-5 flex items-center justify-between">
@@ -95,7 +114,7 @@ export default function AbsensiLayout({ children }) {
           </button>
         </div>
 
-        <nav className="px-3 mt-2 space-y-1">
+        <nav className="px-3 mt-2 space-y-1 flex-1 overflow-y-auto">
           {items.map((item) => (
             <Link key={item.path} to={item.path} onClick={() => setSidebarOpen(false)} className={linkClass(isActive(item.path))}>
               <item.icon className="w-5 h-5" />
@@ -114,6 +133,31 @@ export default function AbsensiLayout({ children }) {
             </Link>
           </div>
         </nav>
+
+        {/* Profil pengguna + tombol logout (menempel di bawah sidebar) */}
+        <div className="shrink-0 p-4 border-t border-white/10 bg-[#002B5C]">
+          <div className="flex items-center gap-3 px-3 py-2 mb-2">
+            <div className="w-10 h-10 bg-[#E31937] rounded-full flex items-center justify-center flex-shrink-0">
+              <span className="text-white font-semibold">
+                {(user?.full_name || user?.name || 'A').charAt(0).toUpperCase()}
+              </span>
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="text-white text-sm font-medium truncate">
+                {user?.full_name || user?.name || 'Pengguna'}
+              </p>
+              <p className="text-white/50 text-xs">{roleDisplay[role] || role}</p>
+            </div>
+          </div>
+          <button
+            onClick={handleLogout}
+            disabled={loggingOut}
+            className="flex items-center gap-3 w-full px-4 py-2.5 text-sm font-medium text-white/70 hover:bg-[#E31937] hover:text-white rounded-lg transition-all duration-200 disabled:opacity-50"
+          >
+            <LogOutIcon className="w-5 h-5" />
+            <span>{loggingOut ? 'Memproses...' : 'Keluar'}</span>
+          </button>
+        </div>
       </aside>
 
       <main className="lg:ml-64 pt-14 lg:pt-0 min-h-screen">

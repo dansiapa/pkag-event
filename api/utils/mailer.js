@@ -87,7 +87,8 @@ const buildTicketHtml = ({ fullName, eventName, eventDate, location, tickets, ti
         </div>` : ''}
 
         <p style="margin:20px 0 0;color:#94a3b8;font-size:12px;text-align:center;line-height:1.6;">
-          Simpan email ini atau link di atas. QR code juga bisa dibuka ulang kapan saja melalui link tersebut.
+          Simpan email ini atau link di atas. QR code juga bisa dibuka ulang kapan saja melalui link tersebut.<br />
+          QR code tersedia juga sebagai <strong>file lampiran</strong> — simpan atau cetak sebagai cadangan.
         </p>
       </div>
     </div>
@@ -114,7 +115,9 @@ const buildTicketText = ({ fullName, eventName, eventDate, location, tickets, ti
     '',
     `Buka e-tiket online (berisi QR code): ${buildTicketUrl(tickets?.[0]?.code)}`,
     '',
-    'Tunjukkan QR code kepada petugas saat check-in.'
+    'Tunjukkan QR code kepada petugas saat check-in.',
+    '',
+    'QR code juga dilampirkan sebagai file PNG (tiket-1-....png) dan dapat disimpan atau dicetak sebagai cadangan.'
   ].filter(Boolean).join('\n');
 };
 
@@ -141,22 +144,40 @@ export async function sendTicketEmail({ to, fullName, eventName, eventDate, loca
   const payload = { fullName, eventName, eventDate, location, tickets: list, ticketCount };
 
   try {
-    // Satu buffer QR per tiket, di-embed sebagai inline attachment.
+    // Satu buffer QR per tiket, dikirim SEKALI sebagai inline attachment.
     //
-    // Dua hal PENTING untuk Resend:
-    // 1) `inlineContentId` (bukan `contentId`) — kalau salah nama, SDK
-    //    mengabaikannya sehingga tidak ada content-id dan `cid:` di HTML
-    //    tidak punya target -> gambar tidak muncul.
-    // 2) `content` HARUS berupa string base64. SDK melakukan JSON.stringify
-    //    apa adanya, sehingga Buffer akan jadi {"type":"Buffer","data":[...]}
-    //    yang tidak dikenali sebagai isi file.
+    // Resend hanya punya SATU disposition per attachment: bila `content_id`
+    // diisi, part tersebut jadi `Content-Disposition: inline` dan TIDAK muncul
+    // di daftar lampiran. Agar QR tetap bisa diunduh peserta, tiap tiket
+    // dikirim dua part dengan nama file berbeda:
+    //   - inline  : dipakai oleh <img src="cid:ticket-qr-N"> di body HTML
+    //   - file    : lampiran biasa (disposition attachment) untuk diunduh/disave
+    //
+    // Catatan penting soal API Resend:
+    //  1) Nama field inline yang benar adalah `contentId` (SDK >= 5). SDK lama
+    //     4.x mengirim `inline_content_id` yang DIABAIKAN API sehingga tidak
+    //     ada content-id sama sekali -> cid: tidak punya target -> QR tidak muncul.
+    //  2) `content` HARUS berupa string base64. SDK melakukan JSON.stringify
+    //     apa adanya, sehingga Buffer akan jadi {"type":"Buffer","data":[...]}
+    //     yang tidak dikenali sebagai isi file.
     const buffers = await Promise.all(list.map(t => generateQRBuffer(t.code)));
-    const attachments = list.map((t, i) => ({
-      filename: `tiket-${t.no}-${t.code}.png`,
-      content: buffers[i].toString('base64'),
-      contentType: 'image/png',
-      inlineContentId: `ticket-qr-${t.no}`,
-    }));
+    const attachments = list.flatMap((t, i) => {
+      const b64 = buffers[i].toString('base64');
+      const label = ticketCount > 1 ? `tiket-${t.no}-${t.code}.png` : `${t.code}.png`;
+      return [
+        { // inline: untuk ditampilkan di body email
+          filename: label,
+          content: b64,
+          contentType: 'image/png',
+          contentId: `ticket-qr-${t.no}`,
+        },
+        { // lampiran biasa: bisa diunduh / di-print peserta
+          filename: label.replace(/\.png$/, '-qr.png'),
+          content: b64,
+          contentType: 'image/png',
+        },
+      ];
+    });
 
     const { data, error } = await resend.emails.send({
       from: mailFrom,

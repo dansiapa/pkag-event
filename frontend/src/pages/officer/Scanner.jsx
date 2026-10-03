@@ -1,13 +1,14 @@
 import { useState, useEffect, useRef } from 'react';
 import { Html5Qrcode } from 'html5-qrcode';
-import { CheckCircleIcon, XCircleIcon, AlertCircleIcon, CameraIcon, RefreshIcon, ArrowLeftIcon, SearchIcon, UsersIcon, AlertTriangleIcon } from '../../components/icons';
-import { Link } from 'react-router-dom';
+import { CheckCircleIcon, XCircleIcon, AlertCircleIcon, CameraIcon, RefreshIcon, ArrowLeftIcon, SearchIcon, UsersIcon, AlertTriangleIcon, LogOutIcon } from '../../components/icons';
+import { Link, useNavigate } from 'react-router-dom';
 import { Card, Button, toast } from '../../components/ui';
 import { useAuthStore } from '../../hooks/useAuth';
 import api from '../../utils/api';
 
 export default function Scanner() {
-  const { checkAuth } = useAuthStore();
+  const navigate = useNavigate();
+  const { checkAuth, logout } = useAuthStore();
   const [scanning, setScanning] = useState(false);
   const [result, setResult] = useState(null);
   const [events, setEvents] = useState([]);
@@ -19,6 +20,7 @@ export default function Scanner() {
   const [cameraError, setCameraError] = useState(null);
   const [cameras, setCameras] = useState([]);
   const [selectedCamera, setSelectedCamera] = useState('');
+  const [loggingOut, setLoggingOut] = useState(false);
   // Mode scan: 'checkin' (kehadiran) atau 'consumption' (pengambilan konsumsi).
   const [mode, setMode] = useState('checkin');
   // Sesi konsumsi yang sedang dibuka usher.
@@ -207,6 +209,17 @@ export default function Scanner() {
 
   const isHttps = window.location.protocol === 'https:' || window.location.hostname === 'localhost';
 
+  /** Keluar dari aplikasi event. Halaman ini tanpa sidebar, jadi harus ada tombol sendiri. */
+  const handleLogout = async () => {
+    if (loggingOut) return;
+    setLoggingOut(true);
+    try {
+      await logout();
+    } finally {
+      navigate('/admin/login', { replace: true });
+    }
+  };
+
   return (
     <div className="min-h-screen bg-slate-50">
       <div className="bg-white border-b border-slate-200 px-4 py-3 flex items-center gap-3">
@@ -216,6 +229,14 @@ export default function Scanner() {
         <h1 className="font-semibold text-slate-900">
           {mode === 'consumption' ? 'Scan Konsumsi' : 'Scanner Check-in'}
         </h1>
+        <button
+          onClick={handleLogout}
+          disabled={loggingOut}
+          className="ml-auto inline-flex items-center gap-2 px-3 py-2 text-sm font-medium text-white bg-[#E31937] rounded-lg hover:bg-[#c41530] transition-colors disabled:opacity-50"
+        >
+          <LogOutIcon className="w-4 h-4" />
+          {loggingOut ? 'Memproses...' : 'Keluar'}
+        </button>
       </div>
 
       <div className="max-w-lg mx-auto p-4">

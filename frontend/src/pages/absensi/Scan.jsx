@@ -3,8 +3,9 @@ import { Html5Qrcode } from 'html5-qrcode';
 import { Button, Card, Input, Loading, toast } from '../../components/ui';
 import {
   CheckCircleIcon, XCircleIcon, AlertCircleIcon, CameraIcon,
-  RefreshIcon, ScanLineIcon, ClockIcon,
+  RefreshIcon, ScanLineIcon, ClockIcon, LogOutIcon, ClipboardListIcon,
 } from '../../components/icons';
+import { Link, useNavigate } from 'react-router-dom';
 import absensiApi from '../../utils/absensiApi';
 import { useAbsensiAuthStore } from '../../hooks/useAbsensiAuth';
 import { wibNowTime, formatWib } from '../../utils/wib';
@@ -12,7 +13,8 @@ import { wibNowTime, formatWib } from '../../utils/wib';
 const RESULT_RESET_MS = 4000;
 
 export default function AbsensiScan() {
-  const { user } = useAbsensiAuthStore();
+  const navigate = useNavigate();
+  const { user, logout } = useAbsensiAuthStore();
   const [scanning, setScanning] = useState(false);
   const [processing, setProcessing] = useState(false);
   const [result, setResult] = useState(null);
@@ -22,6 +24,7 @@ export default function AbsensiScan() {
   const [selectedCamera, setSelectedCamera] = useState('');
   const [clock, setClock] = useState(wibNowTime());
   const [cameraError, setCameraError] = useState(null);
+  const [loggingOut, setLoggingOut] = useState(false);
 
   const scannerRef = useRef(null);
   const resetTimerRef = useRef(null);
@@ -32,6 +35,17 @@ export default function AbsensiScan() {
     const timer = setInterval(() => setClock(wibNowTime()), 1000);
     return () => clearInterval(timer);
   }, []);
+
+  /** Keluar dari modul absensi. */
+  const handleLogout = async () => {
+    if (loggingOut) return;
+    setLoggingOut(true);
+    try {
+      await stopScanner();
+    } catch { /* abaikan */ }
+    await logout();
+    navigate('/absensi/login', { replace: true });
+  };
 
   const fetchToday = async () => {
     try {
@@ -232,6 +246,26 @@ export default function AbsensiScan() {
           <ClockIcon className="w-4 h-4 text-white" />
           <span className="text-white text-sm font-mono font-semibold">{clock} WIB</span>
         </div>
+      </div>
+
+      {/* Halaman ini berdiri sendiri (tanpa sidebar) — sediakan navigasi
+          antar halaman absensi + tombol logout agar anggota tetap bisa keluar. */}
+      <div className="flex items-center justify-between gap-2 mb-5">
+        <Link
+          to="/absensi/saya"
+          className="inline-flex items-center gap-2 px-3 py-2 text-sm font-medium text-[#002B5C] bg-white border-2 border-gray-200 rounded-lg hover:bg-gray-50"
+        >
+          <ClipboardListIcon className="w-4 h-4" />
+          Absensi Saya
+        </Link>
+        <button
+          onClick={handleLogout}
+          disabled={loggingOut}
+          className="inline-flex items-center gap-2 px-3 py-2 text-sm font-medium text-white bg-[#E31937] rounded-lg hover:bg-[#c41530] transition-colors disabled:opacity-50"
+        >
+          <LogOutIcon className="w-4 h-4" />
+          {loggingOut ? 'Memproses...' : 'Keluar'}
+        </button>
       </div>
 
       {/* Statistik hari ini */}
