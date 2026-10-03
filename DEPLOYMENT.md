@@ -99,6 +99,26 @@ GOOGLE_DRIVE_FOLDER_ID=<ID folder Drive tujuan>
 Tanpa kredensial itu, upload tetap berfungsi normal (Apps Script sudah
 memvalidasi tiket & ukuran file).
 
+### Galeri -> Google Drive (WAJIB service account)
+
+Foto galeri juga diunggah ke Google Drive lewat jembatan Apps Script yang sama
+(dengan sub-folder `Galeri`), tetapi **tidak** lewat Cloudinary.
+
+Bedanya dengan form: foto galeri ditampilkan di halaman publik, jadi backend
+harus bisa **(a)** memverifikasi file dan **(b)** membuat file bisa diakses
+"anyone with the link" agar `lh3.googleusercontent.com` bisa menyajikan thumbnail
+dan ukuran penuh langsung ke browser. Keduanya hanya bisa dilakukan bila
+ketiga env var di atas terisi.
+
+Tanpa `GOOGLE_SERVICE_ACCOUNT_EMAIL` / `GOOGLE_PRIVATE_KEY` /
+`GOOGLE_DRIVE_FOLDER_ID`:
+- upload tetap tersimpan, **tapi** file tidak dijadikan publik sehingga fotonya
+  tidak muncul di galeri publik (muncul kotak kosong),
+- backend tidak bisa menghapus file di Drive saat admin menghapus foto.
+
+Foto lama yang tersimpan di Cloudinary (`image_path` berawalan `http`) tetap
+tampil normal.
+
 4. Di form builder (admin), pilih tipe pertanyaan **"Upload File (Foto/Video)"**
    untuk mengatur jenis file (Foto & Video / Foto saja / Video saja) dan ukuran
    maksimal (MB). Sub-folder per nama pertanyaan dibuat otomatis di Drive.

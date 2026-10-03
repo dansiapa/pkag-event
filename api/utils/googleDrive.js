@@ -52,6 +52,74 @@ export async function getDriveAccessToken() {
   return cachedToken.token;
 }
 
+/**
+ * Ambil file Drive (byte) untuk di-proxy / diperiksa.
+ * Returns { buffer, mimeType } — melempar err.status dari Drive.
+ */
+export async function getDriveFileContent(fileId) {
+  const token = await getDriveAccessToken();
+  const res = await fetch(`${DRIVE_API}/files/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) {
+    let message = 'Gagal mengambil isi file Drive';
+    try {
+      const j = await res.json();
+      message = j.error?.message || message;
+    } catch { /* body bukan JSON */ }
+    const e = new Error(message);
+    e.status = res.status;
+    throw e;
+  }
+  return {
+    buffer: Buffer.from(await res.arrayBuffer()),
+    mimeType: res.headers.get('content-type') || 'application/octet-stream',
+  };
+}
+
+/**
+ * Buat file dapat diakses "siapa saja yang memiliki link" (reader).
+ *
+ * Diperlukan agar galeri publik bisa menampilkannya: thumbnail
+ * lh3.googleusercontent.com HANYA bekerja untuk file yang dibagikan lewat
+ * link. File ID Drive bersifat acak sehingga tidak bisa ditebak, tetapi file
+ * tetap bisa dibuka siapa pun yang memperoleh URL-nya.
+ *
+ * Diam-diam mengabaikan kegagalan bila izin berbagi tidak diizinkan pada
+ * folder — pemanggil tetap menyimpan metadata dan tautan Drive biasa.
+ */
+export async function setDriveFilePublic(fileId) {
+  const token = await getDriveAccessToken();
+  const res = await fetch(`${DRIVE_API}/files/${encodeURIComponent(fileId)}/permissions`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ role: 'reader', type: 'anyone' }),
+  });
+  if (!res.ok) {
+    const j = await res.json().catch(() => ({}));
+    const e = new Error(j.error?.message || 'Gagal mengatur izin berbagi file Drive');
+    e.status = res.status;
+    throw e;
+  }
+  return true;
+}
+
+/** Hapus file Drive (dipakai saat admin menghapus foto galeri). */
+export async function deleteDriveFile(fileId) {
+  const token = await getDriveAccessToken();
+  const res = await fetch(`${DRIVE_API}/files/${encodeURIComponent(fileId)}?supportsAllDrives=true`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok && res.status !== 404) {
+    const j = await res.json().catch(() => ({}));
+    const e = new Error(j.error?.message || 'Gagal menghapus file Drive');
+    e.status = res.status;
+    throw e;
+  }
+  return true;
+}
+
 /** Ambil metadata file Drive (fields tertentu). Melempar err.status dari Drive. */
 export async function getDriveFileMeta(fileId, fields = 'id,name,mimeType,size,parents,trashed,webViewLink') {
   const token = await getDriveAccessToken();

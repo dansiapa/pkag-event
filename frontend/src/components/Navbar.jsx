@@ -28,7 +28,13 @@ export function Navbar({ settings = {} }) {
     { to: '#galeri', label: 'Galeri' },
   ];
 
-  const isActive = (path) => location.hash === path || (path === '#beranda' && location.hash === '');
+  const isHome = location.pathname === '/';
+
+  // Di halaman selain beranda (mis. /gallery), anchor #event/#galeri tidak
+  // ada sehingga tautan diarahkan ke beranda + hash agar tetap berfungsi.
+  const hrefFor = (hash) => (isHome ? hash : `/${hash}`);
+
+  const isActive = (path) => isHome && (location.hash === path || (path === '#beranda' && location.hash === ''));
 
   return (
     <nav className={`sticky top-0 z-50 transition-all duration-300 ${scrolled ? 'bg-[#002B5C] shadow-lg' : 'bg-[#002B5C]'}`}>
@@ -37,7 +43,7 @@ export function Navbar({ settings = {} }) {
       
       <div className="max-w-6xl mx-auto px-4">
         <div className="flex items-center justify-between h-16">
-          <a href="#beranda" className="flex items-center gap-3">
+          <a href={hrefFor('#beranda')} className="flex items-center gap-3">
             <div className="bg-white rounded-lg p-1.5 shadow-md">
               <img src="/pkag-logo.png" alt="PKAG" className="w-8 h-8 object-contain" />
             </div>
@@ -49,7 +55,7 @@ export function Navbar({ settings = {} }) {
             {links.map((link) => (
               <a
                 key={link.to}
-                href={link.to}
+                href={hrefFor(link.to)}
                 className={`px-4 py-2 rounded-lg text-sm font-medium transition-all duration-200 ${
                   isActive(link.to) 
                     ? 'bg-white/20 text-white' 
@@ -87,7 +93,7 @@ export function Navbar({ settings = {} }) {
               {links.map((link) => (
                 <a
                   key={link.to}
-                  href={link.to}
+                  href={hrefFor(link.to)}
                   onClick={() => setMobileOpen(false)}
                   className={`px-4 py-3 rounded-lg text-sm font-medium ${
                     isActive(link.to) 

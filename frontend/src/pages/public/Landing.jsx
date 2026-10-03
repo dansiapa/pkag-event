@@ -1,9 +1,10 @@
 import { useState, useEffect } from 'react';
-import { ArrowRightIcon, XIcon, ClockIcon } from '../../components/icons';
+import { ArrowRightIcon, ClockIcon } from '../../components/icons';
 import { useLanguageStore } from '../../hooks/useLanguage';
 import { Navbar } from '../../components/Navbar';
 import { Footer } from '../../components/Footer';
 import { EventCard } from '../../components/EventCard';
+import { GalleryGrid } from '../../components/GalleryGrid';
 import { Button, Loading } from '../../components/ui';
 import { SnowfallAnimation, ConfettiAnimation, FireworksAnimation } from '../../components/ThemeAnimations';
 import { themePresets, defaultColors } from '../../components/ThemeConfig';
@@ -15,7 +16,6 @@ export default function Landing() {
   const [gallery, setGallery] = useState([]);
   const [settings, setSettings] = useState({});
   const [loading, setLoading] = useState(true);
-  const [selectedImage, setSelectedImage] = useState(null);
   const [countdown, setCountdown] = useState({ days: 0, hours: 0, minutes: 0, seconds: 0 });
 
   useEffect(() => {
@@ -82,7 +82,10 @@ export default function Landing() {
   }
 
   const upcomingEvents = events.slice(0, 6);
-  const galleryImages = gallery.slice(0, 8);
+  // Halaman depan hanya menampilkan 10 foto; sisanya via kartu "+N" ke /gallery.
+  const GALLERY_PREVIEW = 10;
+  const galleryImages = gallery.slice(0, GALLERY_PREVIEW);
+  const galleryTotal = gallery.length;
   
   // Get theme from settings
   const themeMode = settings.theme_mode?.id || 'preset';
@@ -208,28 +211,23 @@ export default function Landing() {
         </div>
       </section>
 
-      {/* Gallery */}
+      {/* Gallery — pratinjau 10 foto, sisanya lewat kartu "+N" ke /gallery */}
       <section id="galeri" className="py-16 bg-[#f5f5f5]">
         <div className="max-w-6xl mx-auto px-4">
           <div className="text-center mb-10">
             <h2 className="text-3xl md:text-4xl font-bold text-[#002B5C]">{t('gallery.title')}</h2>
+            {galleryTotal > 0 && (
+              <p className="text-gray-500 mt-2">
+                Menampilkan {Math.min(galleryTotal, GALLERY_PREVIEW)} dari {galleryTotal} foto
+              </p>
+            )}
           </div>
           {galleryImages.length > 0 ? (
-            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-              {galleryImages.map((img) => (
-                <div 
-                  key={img.id} 
-                  className="aspect-square bg-white rounded-lg overflow-hidden shadow-sm cursor-pointer hover:shadow-lg transition-all duration-300 hover:-translate-y-1"
-                  onClick={() => setSelectedImage(img)}
-                >
-                  <img 
-                    src={img.image_path} 
-                    alt={language === 'id' ? img.title_id : img.title_en || 'Gallery image'} 
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-              ))}
-            </div>
+            <GalleryGrid
+              images={gallery}
+              lang={language}
+              limit={GALLERY_PREVIEW}
+            />
           ) : (
             <div className="text-center py-12 bg-white rounded-lg">
               <p className="text-gray-500">{t('gallery.empty')}</p>
@@ -237,32 +235,6 @@ export default function Landing() {
           )}
         </div>
       </section>
-
-      {/* Lightbox */}
-      {selectedImage && (
-        <div 
-          className="fixed inset-0 bg-black/90 z-50 flex items-center justify-center p-4"
-          onClick={() => setSelectedImage(null)}
-        >
-          <button
-            onClick={() => setSelectedImage(null)}
-            className="absolute top-4 right-4 p-2 rounded-full bg-white/10 hover:bg-white/20 transition-colors"
-          >
-            <XIcon className="w-6 h-6 text-white" />
-          </button>
-          <div className="relative max-w-4xl w-full">
-            <img 
-              src={selectedImage.image_path} 
-              alt={selectedImage.title_id || selectedImage.title_en || ''}
-              className="w-full h-auto max-h-[80vh] object-contain rounded-lg"
-              onClick={(e) => e.stopPropagation()}
-            />
-            {selectedImage.caption && (
-              <p className="text-white text-center mt-4">{selectedImage.caption}</p>
-            )}
-          </div>
-        </div>
-      )}
 
       <Footer settings={settings} />
     </div>

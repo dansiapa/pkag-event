@@ -4,6 +4,7 @@ import { PlusIcon, TrashIcon } from '../../components/icons';
 import { Card, Button, Modal, Input, Loading, toast } from '../../components/ui';
 import api from '../../utils/api';
 import { compressImage } from '../../utils/imageCompressor';
+import { uploadGalleryImage } from '../../utils/galleryUpload';
 
 export default function AdminGallery() {
   const { isAdmin } = useOutletContext() || {};
@@ -33,7 +34,7 @@ export default function AdminGallery() {
     setUploadProgress('Mengompresi gambar...');
 
     try {
-      // Compress image if larger than 1MB
+      // Kompres bila besar supaya upload ke Drive lebih cepat.
       let imageToUpload = file;
       if (file.size > 1024 * 1024) {
         const compressedBlob = await compressImage(file, {
@@ -42,26 +43,24 @@ export default function AdminGallery() {
           quality: 0.85,
           maxSizeMB: 4
         });
-        imageToUpload = new File([compressedBlob], file.name, { type: compressedBlob.type });
-        console.log(`Compressed: ${(file.size/1024/1024).toFixed(2)}MB -> ${(imageToUpload.size/1024/1024).toFixed(2)}MB`);
+        imageToUpload = new File([compressedBlob], file.name.replace(/\.\w+$/, '.jpg'), { type: compressedBlob.type });
       }
 
-      setUploadProgress('Mengupload...');
+      // Upload langsung ke Google Drive lewat jembatan Apps Script.
+      setUploadProgress('Mengunggah ke Google Drive...');
 
-      const formData = new FormData();
-      formData.append('image', imageToUpload);
-      formData.append('title_id', form.title_id);
-      formData.append('title_en', form.title_en);
-      formData.append('description_id', form.description_id);
-      formData.append('description_en', form.description_en);
+      await uploadGalleryImage({
+        file: imageToUpload,
+        ...form,
+      });
 
-      await api.post('/gallery', formData, { headers: { 'Content-Type': 'multipart/form-data' } });
-      toast.success('Gambar diupload');
+      toast.success('Foto ditambahkan ke galeri');
       setShowModal(false);
       setForm({ title_id: '', title_en: '', description_id: '', description_en: '' });
+      if (fileRef.current) fileRef.current.value = '';
       fetchGallery();
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Upload gagal');
+      toast.error(err.response?.data?.message || err.message || 'Upload gagal');
     } finally {
       setUploading(false);
       setUploadProgress('');
@@ -115,10 +114,12 @@ export default function AdminGallery() {
       <Modal isOpen={showModal} onClose={() => setShowModal(false)} title="Tambah Foto">
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-sm font-medium mb-2">Gambar</label>
-            <input ref={fileRef} type="file" accept="image/*" required
+            <label className="block text-sm font-medium mb-2">Foto</label>
+            <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" required
               className="w-full px-4 py-3 border-2 border-dashed border-gray-200 rounded-lg" />
-            <p className="text-xs text-gray-500 mt-1">Gambar akan otomatis dikompres jika lebih dari 1MB</p>
+            <p className="text-xs text-gray-500 mt-1">
+              JPG/PNG/WEBP, maksimal 20MB. Foto disimpan di Google Drive dan otomatis dikompres bila lebih dari 1MB.
+            </p>
           </div>
           <div className="grid grid-cols-2 gap-4">
             <Input label="Judul (ID)" value={form.title_id} onChange={e => setForm({ ...form, title_id: e.target.value })} />

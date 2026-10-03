@@ -137,7 +137,9 @@ pkag-event/
 - `POST /api/registrations` - Register for event
 - `GET /api/registrations/ticket/:code` - Get ticket info
 - `GET /api/settings` - Get site settings
-- `GET /api/gallery` - Get gallery photos
+- `GET /api/gallery` - Get gallery photos (opsional `?limit=N` untuk pratinjau)
+- `POST /api/gallery/upload/init` - Admin: tiket upload foto galeri ke Google Drive
+- `POST /api/gallery/upload/complete` - Admin: verifikasi & simpan foto galeri
 - `GET /api/forms` - List public forms
 - `POST /api/forms/:slug/submit` - Submit form response
 
