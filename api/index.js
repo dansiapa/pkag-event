@@ -28,13 +28,28 @@ import absensiRoutes from './routes/absensi/index.js';
 
 const app = express();
 
+// PENTING: server ini berjalan di belakang proxy (Vercel / reverse proxy),
+// sehingga permintaan selalu membawa header X-Forwarded-For.
+//
+// Tanpa `trust proxy`, Express TIDAK mempercayai header tersebut dan
+// `req.ip` mengembalikan IP internal server (::ffff:127.0.0.1) untuk SEMUA
+// Pengunjung. Akibatnya:
+//   - express-rate-limit salah menghitung kuota: satu orang bisa menghabiskan
+//     kuota 20 upload/jam milik seluruh visitor lain (semua dianggap 1 IP),
+//   - ERR_ERL_UNEXPECTED_X_FORWARDED_FOR terus dilempar di log.
+//
+// Nilai `1` berarti "percaya 1 hop" (proxy Vercel). Jangan pakai `true`:
+// client bisa memalsukan X-Forwarded-For dan melewati rate limit dengan IP palsu.
+app.set('trust proxy', 1);
+
 // Health check - before everything
 app.get('/health', (req, res) => {
   res.json({ 
     status: 'ok', 
     timestamp: new Date().toISOString(),
     node: process.version,
-    env: process.env.NODE_ENV || 'unknown'
+    env: process.env.NODE_ENV || 'unknown',
+    ip: req.ip,
   });
 });
 
