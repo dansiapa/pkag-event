@@ -18,7 +18,19 @@ const toBase64 = (file) => new Promise((res, rej) => {
   reader.readAsDataURL(file);
 });
 
-const putToBridge = (uploadUrl, ticket, withProgress = true) => new Promise((resolve, reject) => {
+/**
+ * Unggah satu file ke jembatan Apps Script.
+ *
+ * CATATAN: `file` HARUS menjadi parameter. Fungsi ini berada di module scope,
+ * sehingga tidak punya akses ke `file` lewat closure seperti versi yang ada di
+ * dalam uploadFormFile() pada FormPage.jsx. Kalau `file` diambil dari scope
+ * luar, hasilnya ReferenceError: file is not defined.
+ */
+const putToBridge = (file, uploadUrl, ticket, withProgress = true) => new Promise((resolve, reject) => {
+  if (!file) {
+    reject(new Error('File tidak valid atau sudah dihapus. Pilih ulang file-nya.'));
+    return;
+  }
   const xhr = new XMLHttpRequest();
   xhr.open('POST', uploadUrl);
   if (withProgress) {
@@ -85,7 +97,7 @@ export async function uploadGalleryImage({ file, title_id, title_en, description
 
   // Upload: 3x dengan progress, lalu 1x TANPA listener (beberapa browser
   // menolak CORS preflight ketika listener progress dipasang).
-  const uploadOnce = (withProgress) => putToBridge(initd.upload_url, initd.ticket, withProgress);
+  const uploadOnce = (withProgress) => putToBridge(file, initd.upload_url, initd.ticket, withProgress);
   let uploaded;
   try {
     uploaded = await attempt(() => uploadOnce(true), 3);
@@ -95,7 +107,7 @@ export async function uploadGalleryImage({ file, title_id, title_en, description
     } catch {
       // Tiket lama mungkin kedaluwarsa -> minta tiket baru lalu ulangi sekali.
       const retryInit = await init();
-      uploaded = await putToBridge(retryInit.upload_url, retryInit.ticket, false);
+      uploaded = await putToBridge(file, retryInit.upload_url, retryInit.ticket, false);
     }
   }
   onProgressCb?.(96);
