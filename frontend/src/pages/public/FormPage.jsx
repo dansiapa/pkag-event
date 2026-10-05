@@ -346,7 +346,7 @@ export default function FormPage() {
     <div className="min-h-screen flex items-center justify-center p-4">
       <Card className="p-8 text-center max-w-md"><CheckCircleIcon className="w-16 h-16 text-green-500 mx-auto mb-4" />
         <h1 className="text-xl font-bold mb-2">{t('Berhasil!', 'Success!')}</h1>
-        <p className="text-gray-500 mb-4">{t(form.success_message_id, form.success_message_en)}</p>
+        <p className="text-gray-500 mb-4 whitespace-pre-wrap break-words">{t(form.success_message_id, form.success_message_en)}</p>
       </Card>
     </div>
   );
@@ -355,8 +355,8 @@ export default function FormPage() {
     <div className="min-h-screen bg-gray-50 py-8 px-4">
       <div className="max-w-2xl mx-auto">
         <Card className="p-6">
-          <h1 className="text-2xl font-bold mb-2">{t(form.title_id, form.title_en)}</h1>
-          {form.description_id && <p className="text-gray-500 mb-6">{t(form.description_id, form.description_en)}</p>}
+          <h1 className="text-2xl font-bold mb-2 whitespace-pre-wrap break-words">{t(form.title_id, form.title_en)}</h1>
+          {form.description_id && <p className="text-gray-500 mb-6 whitespace-pre-wrap break-words">{t(form.description_id, form.description_en)}</p>}
           <form onSubmit={handleSubmit} className="space-y-4">
             {visibleFields.map(field => (
               <FieldRenderer
@@ -517,12 +517,16 @@ export function uploadFormFile({ slug, field, file, respondentName, onProgress }
   };
 }
 
+// Teks yang ditampilkan di elemen yangcollapse spasi (mis. isi <option> di
+// dalam <select>) diringkas ke satu baris; baris baru diganti " · ".
+const oneLine = (v) => String(v ?? '').replace(/[ \t]*\r?\n[ \t]*/g, ' · ');
+
 function FieldRenderer({ field, value, onChange, onCheckbox, t, uploadingProgress, pendingFile, onPickFile, onRemoveFile, compressInfo, videoProgress }) {
   const label = t(field.label_id, field.label_en) + (field.is_required ? ' *' : '');
   const ph = t(field.placeholder_id, field.placeholder_en) || '';
   
-  if (field.field_type === 'heading') return <h3 className="text-lg font-semibold pt-4">{t(field.label_id, field.label_en)}</h3>;
-  if (field.field_type === 'paragraph') return <p className="text-gray-600">{t(field.label_id, field.label_en)}</p>;
+  if (field.field_type === 'heading') return <h3 className="text-lg font-semibold pt-4 whitespace-pre-wrap break-words">{t(field.label_id, field.label_en)}</h3>;
+  if (field.field_type === 'paragraph') return <p className="text-gray-600 whitespace-pre-wrap break-words">{t(field.label_id, field.label_en)}</p>;
 
   // Field upload file (foto/video) — file diunggah saat tombol Kirim ditekan
   if (field.field_type === 'file') {
@@ -533,7 +537,7 @@ function FieldRenderer({ field, value, onChange, onCheckbox, t, uploadingProgres
     const progress = typeof uploadingProgress === 'number' ? uploadingProgress : null;
     return (
       <div>
-        <label className="block text-sm font-medium mb-1">
+        <label className="block text-sm font-medium mb-1 whitespace-pre-wrap break-words">
           {label} <span className="text-gray-400 font-normal">({t(`maks ${maxMb}MB`, `max ${maxMb}MB`)})</span>
         </label>
         {pendingFile ? (
@@ -581,29 +585,29 @@ function FieldRenderer({ field, value, onChange, onCheckbox, t, uploadingProgres
   }
   
   if (field.field_type === 'textarea') return (
-    <div><label className="block text-sm font-medium mb-1">{label}</label>
-      <textarea value={value} onChange={e => onChange(field.id, e.target.value)} placeholder={ph} required={field.is_required} className="w-full px-3 py-2 border rounded-lg" rows={4} /></div>
+    <div><label className="block text-sm font-medium mb-1 whitespace-pre-wrap break-words">{label}</label>
+      <textarea value={value} onChange={e => onChange(field.id, e.target.value)} placeholder={ph} required={field.is_required} className="w-full px-3 py-2 border rounded-lg whitespace-pre-wrap" rows={4} /></div>
   );
   
   if (field.field_type === 'select') return (
-    <div><label className="block text-sm font-medium mb-1">{label}</label>
+    <div><label className="block text-sm font-medium mb-1 whitespace-pre-wrap break-words">{label}</label>
       <select value={value} onChange={e => onChange(field.id, e.target.value)} required={field.is_required} className="w-full px-3 py-2 border rounded-lg">
         <option value="">{t('Pilih...', 'Select...')}</option>
-        {(field.options || []).map(opt => <option key={opt} value={opt}>{opt}</option>)}
+        {(field.options || []).map(opt => <option key={opt} value={opt}>{oneLine(opt)}</option>)}
       </select></div>
   );
   
   if (field.field_type === 'radio') return (
-    <div><label className="block text-sm font-medium mb-2">{label}</label>
+    <div><label className="block text-sm font-medium mb-2 whitespace-pre-wrap break-words">{label}</label>
       <div className="space-y-2">{(field.options || []).map(opt => (
-        <label key={opt} className="flex items-center gap-2"><input type="radio" name={`field-${field.id}`} value={opt} checked={value === opt} onChange={() => onChange(field.id, opt)} required={field.is_required} />{opt}</label>
+        <label key={opt} className="flex items-start gap-2 whitespace-pre-wrap break-words"><input type="radio" className="mt-1" name={`field-${field.id}`} value={opt} checked={value === opt} onChange={() => onChange(field.id, opt)} required={field.is_required} />{opt}</label>
       ))}</div></div>
   );
   
   if (field.field_type === 'checkbox') return (
-    <div><label className="block text-sm font-medium mb-2">{label}</label>
+    <div><label className="block text-sm font-medium mb-2 whitespace-pre-wrap break-words">{label}</label>
       <div className="space-y-2">{(field.options || []).map(opt => (
-        <label key={opt} className="flex items-center gap-2"><input type="checkbox" checked={(value || []).includes(opt)} onChange={e => onCheckbox(field.id, opt, e.target.checked)} />{opt}</label>
+        <label key={opt} className="flex items-start gap-2 whitespace-pre-wrap break-words"><input type="checkbox" className="mt-1" checked={(value || []).includes(opt)} onChange={e => onCheckbox(field.id, opt, e.target.checked)} />{opt}</label>
       ))}</div></div>
   );
   

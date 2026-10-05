@@ -59,7 +59,7 @@ export default function FormResponses() {
     const headers = ['No',
       ...fields.map(f => isFileField(f)
         ? [`${f.label_id} (Nama File)`, `${f.label_id} (Link Google Drive)`]
-        : f.label_id).flat(),
+        : f.label_id).flat().map(csvCell),
       'Submitted'];
 
     // Rows
@@ -116,7 +116,7 @@ export default function FormResponses() {
           <button onClick={() => navigate('/admin/forms')} className="text-sm text-gray-500 hover:text-[#002B5C] mb-1">
             ← Kembali ke Daftar Form
           </button>
-          <h1 className="text-2xl font-bold flex items-center gap-2 flex-wrap">
+          <h1 className="text-2xl font-bold flex items-start gap-2 flex-wrap whitespace-pre-wrap break-words">
             Respons: {form?.title_id}
             <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${form?.is_active ? 'bg-green-100 text-green-700' : 'bg-gray-200 text-gray-500'}`}>
               {form?.is_active ? 'AKTIF' : 'NONAKTIF'}
@@ -162,7 +162,7 @@ export default function FormResponses() {
             <thead className="bg-gray-50 border-b sticky top-0">
               <tr>
                 <th className="px-4 py-3 text-left font-medium">#</th>
-                {fields.map(f => <th key={f.id} className="px-4 py-3 text-left font-medium">{f.label_id}</th>)}
+                {fields.map(f => <th key={f.id} className="px-4 py-3 text-left font-medium whitespace-pre-wrap break-words align-top">{f.label_id}</th>)}
                 <th className="px-4 py-3 text-left font-medium">Submitted</th>
               </tr>
             </thead>
@@ -170,7 +170,7 @@ export default function FormResponses() {
               <tr key={r.id} className="hover:bg-gray-50 align-top">
                 <td className="px-4 py-3 text-gray-500">{i + 1}</td>
                 {fields.map(f => (
-                  <td key={f.id} className="px-4 py-3 max-w-xs">
+                  <td key={f.id} className="px-4 py-3 max-w-xs whitespace-pre-wrap break-words">
                     {r.answer_files?.[f.id] ? (
                       <div className="space-y-0.5">
                         <a href={r.answer_files[f.id].view_link} target="_blank" rel="noreferrer" className="text-blue-600 underline font-medium block break-all">

@@ -1,7 +1,7 @@
 ﻿import { useState, useEffect } from 'react';
 import { useOutletContext, useNavigate } from 'react-router-dom';
 import { PlusIcon, EditIcon, TrashIcon, EyeIcon, FileTextIcon, CopyIcon, BarChartIcon, DownloadIcon, SearchIcon, PowerIcon } from '../../components/icons';
-import { Card, Button, Modal, Input, Loading, toast } from '../../components/ui';
+import { Card, Button, Modal, AutoTextarea, Loading, toast } from '../../components/ui';
 import api from '../../utils/api';
 
 const fieldTypes = [
@@ -22,6 +22,13 @@ const operators = [
   { value: 'includes', label: 'mengandung (includes)' },
   { value: 'not_includes', label: 'tidak mengandung (not includes)' },
 ];
+
+/**
+ * Ringkas teks menjadi satu baris — dipakai untuk elemen HTML yang collapse
+ * spasi/baris baru, misalnya isi <option> di dalam <select>.
+ * Baris baru diganti pemisah " · " agar tetap terbaca.
+ */
+const oneLine = (v) => String(v ?? '').replace(/[ \t]*\r?\n[ \t]*/g, ' · ');
 
 const emptyForm = { title_id: '', description_id: '', is_public: true, allow_multiple: false, fields: [], sections: [] };
 const emptyField = { field_type: 'text', label_id: '', options: [], is_required: false, file_allowed: 'both', max_size_mb: 20 };
@@ -304,9 +311,9 @@ export default function AdminForms() {
       ) : (
         <div className="grid gap-4">{forms.map(f => (
           <Card key={f.id} className="p-4 flex items-center justify-between">
-            <div><h3 className="font-semibold flex items-center gap-2">
+            <div><h3 className="font-semibold flex items-start gap-2 whitespace-pre-wrap break-words">
                 {f.title_id}
-                <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${f.is_active ? 'bg-green-100 text-green-700' : 'bg-gray-200 text-gray-500'}`}>
+                <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold whitespace-nowrap ${f.is_active ? 'bg-green-100 text-green-700' : 'bg-gray-200 text-gray-500'}`}>
                   {f.is_active ? 'AKTIF' : 'NONAKTIF'}
                 </span>
               </h3><p className="text-sm text-gray-500">{f.field_count} fields Â· {f.response_count} responses</p></div>
@@ -362,11 +369,14 @@ function FormModal({ show, onClose, form, setForm, onSubmit, saving, editing, fi
   return (
     <Modal isOpen={show} onClose={onClose} title={editing ? 'Edit Form' : 'Buat Form'} size="xl">
       <form onSubmit={onSubmit} className="space-y-4 max-h-[70vh] overflow-y-auto pr-2">
+        <p className="text-xs text-gray-500 bg-blue-50 border border-blue-100 rounded px-3 py-2">
+          Semua kolom teks di bawah bisa diisi beberapa baris — tekan <kbd className="px-1 bg-white border rounded">Enter</kbd> untuk baris baru.
+        </p>
         <div className="grid grid-cols-1 gap-4">
-          <Input label="Judul*" value={form.title_id} onChange={e => setForm({...form, title_id: e.target.value})} />
+          <AutoTextarea label="Judul*" rows={1} maxRows={3} value={form.title_id} onChange={e => setForm({...form, title_id: e.target.value})} />
         </div>
         <div className="grid grid-cols-1 gap-4">
-          <Input label="Deskripsi" value={form.description_id||''} onChange={e => setForm({...form, description_id: e.target.value})} />
+          <AutoTextarea label="Deskripsi" rows={2} maxRows={8} placeholder="Penjelasan singkat form, boleh beberapa baris..." value={form.description_id||''} onChange={e => setForm({...form, description_id: e.target.value})} />
         </div>
         <div className="flex gap-4">
           <label className="flex items-center gap-2"><input type="checkbox" checked={form.is_public} onChange={e => setForm({...form, is_public: e.target.checked})} />Public</label>
@@ -437,7 +447,7 @@ function SectionCard({ sIdx, sec, sections, fieldTypes, updateSection, removeSec
             SECTION {sIdx + 1}
           </span>
           {!isFirst && (
-            <span className="text-xs text-amber-800">
+            <span className="text-xs text-amber-800 whitespace-pre-wrap break-words">
               {srcField
                 ? <>Terbuka jika <strong>{srcField.label_id || `Pertanyaan #${srcF + 1}`}</strong> = <strong>{sec.condition_value || '(belum diisi)'}</strong></>
                 : 'Belum punya syarat pembuka'}
@@ -454,17 +464,21 @@ function SectionCard({ sIdx, sec, sections, fieldTypes, updateSection, removeSec
 
       <div className="p-3 bg-white">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-2 mb-2">
-          <input
+          <AutoTextarea
+            rows={1}
+            maxRows={4}
             placeholder="Judul Section (mis. Data Kampus) *"
             value={sec.title_id || ''}
             onChange={e => updateSection(sIdx, 'title_id', e.target.value)}
-            className="px-2 py-1.5 border rounded text-sm font-medium"
+            className="!px-2 !py-1.5 text-sm font-medium"
           />
-          <input
+          <AutoTextarea
+            rows={1}
+            maxRows={6}
             placeholder="Deskripsi section (opsional)"
             value={sec.description_id || ''}
             onChange={e => updateSection(sIdx, 'description_id', e.target.value)}
-            className="px-2 py-1.5 border rounded text-sm"
+            className="!px-2 !py-1.5 text-sm"
           />
         </div>
         {/* Syarat pembuka section */}
@@ -483,7 +497,7 @@ function SectionCard({ sIdx, sec, sections, fieldTypes, updateSection, removeSec
                   className="px-2 py-1 border rounded text-sm"
                 >
                   <option value="">-- pilih pertanyaan --</option>
-                  {sources.map(s => <option key={s.key} value={s.key}>{s.label}</option>)}
+                  {sources.map(s => <option key={s.key} value={s.key}>{oneLine(s.label)}</option>)}
                 </select>
                 <select
                   value={sec.condition_operator || 'equals'}
@@ -499,7 +513,7 @@ function SectionCard({ sIdx, sec, sections, fieldTypes, updateSection, removeSec
                     className="px-2 py-1 border rounded text-sm"
                   >
                     <option value="">-- pilih nilai --</option>
-                    {(srcField.options || []).map((o, oi) => <option key={oi} value={o}>{o}</option>)}
+                    {(srcField.options || []).map((o, oi) => <option key={oi} value={o}>{oneLine(o)}</option>)}
                   </select>
                 ) : (
                   <input
@@ -568,11 +582,13 @@ function FieldCard({ sIdx, fIdx, field, fieldTypes, updateField, removeField, ma
         >
           {fieldTypes.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
         </select>
-        <input
+        <AutoTextarea
+          rows={1}
+          maxRows={6}
           placeholder="Label pertanyaan *"
           value={field.label_id || ''}
           onChange={e => updateField(sIdx, fIdx, 'label_id', e.target.value)}
-          className="px-2 py-1 border rounded text-sm"
+          className="!px-2 !py-1 text-sm"
         />
       </div>
 
@@ -623,15 +639,17 @@ function FieldCard({ sIdx, fIdx, field, fieldTypes, updateField, removeField, ma
           </div>
           <div className="space-y-1 max-h-40 overflow-y-auto pr-1">
             {(field.options || []).map((opt, optIdx) => (
-              <div key={optIdx} className="flex gap-1">
-                <input
+              <div key={optIdx} className="flex gap-1 items-start">
+                <AutoTextarea
+                  rows={1}
+                  maxRows={5}
                   value={opt}
                   onChange={(e) => {
                     const next = [...field.options];
                     next[optIdx] = e.target.value;
                     updateField(sIdx, fIdx, 'options', next);
                   }}
-                  className="flex-1 px-2 py-1 border rounded text-sm"
+                  className="flex-1 min-w-0 !px-2 !py-1 text-sm"
                   placeholder={`Opsi ${optIdx + 1}`}
                 />
                 <button

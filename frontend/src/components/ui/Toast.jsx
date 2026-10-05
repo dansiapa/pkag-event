@@ -60,7 +60,7 @@ export function ToastContainer() {
             className={`toast flex items-center gap-3 px-4 py-3 rounded-lg border shadow-lg min-w-[280px] ${styles[t.type]}`}
           >
             <Icon className={`w-5 h-5 flex-shrink-0 ${iconStyles[t.type]}`} />
-            <span className="font-medium text-sm flex-1">{t.message}</span>
+            <span className="font-medium text-sm flex-1 whitespace-pre-line break-words">{t.message}</span>
             <button 
               onClick={() => removeToast(t.id)} 
               className="p-1 hover:bg-black/5 rounded transition-colors"
