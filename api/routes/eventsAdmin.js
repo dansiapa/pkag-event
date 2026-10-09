@@ -23,7 +23,7 @@ router.post('/',
     try {
       const { name_id, name_en, description_id, description_en,
         event_date, event_end_date, location, location_url, total_tickets,
-        restrict_email, max_ticket_per_person } = req.body;
+        restrict_email, max_ticket_per_person, internal_astra } = req.body;
       
       if (!name_id || !name_en || !event_date) {
         return res.status(400).json({ success: false, message: 'Name and date required' });
@@ -52,15 +52,16 @@ router.post('/',
       // dikonversi eksplisit agar tidak tersimpan "false"/2x.
       const restrictEmail = toBool(restrict_email, false) ? 1 : 0;
       const maxPerPerson = toInt(max_ticket_per_person, { min: 1, max: 50, fallback: 2 });
-      
+      const internalAstra = toBool(internal_astra, false) ? 1 : 0;
+
       const result = await db.prepare(`
         INSERT INTO events (slug, name_id, name_en, description_id, description_en,
           event_date, event_end_date, location, location_url, poster_path,
-          total_tickets, available_tickets, restrict_email, max_ticket_per_person, created_by)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          total_tickets, available_tickets, restrict_email, max_ticket_per_person, internal_astra, created_by)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(slug, name_id, name_en, description_id || null, description_en || null,
         event_date, event_end_date || null, location || null, location_url || null,
-        posterPath, tickets, tickets, restrictEmail, maxPerPerson, req.user.id);
+        posterPath, tickets, tickets, restrictEmail, maxPerPerson, internalAstra, req.user.id);
       
       res.status(201).json({ success: true, message: 'Event created', data: { id: result.lastInsertRowid, slug } });
     } catch (err) {
@@ -97,6 +98,10 @@ router.put('/:id',
       if (req.body.restrict_email !== undefined) {
         setClause.push('restrict_email = ?');
         values.push(toBool(req.body.restrict_email) ? 1 : 0);
+      }
+      if (req.body.internal_astra !== undefined) {
+        setClause.push('internal_astra = ?');
+        values.push(toBool(req.body.internal_astra) ? 1 : 0);
       }
       if (req.body.max_ticket_per_person !== undefined) {
         setClause.push('max_ticket_per_person = ?');

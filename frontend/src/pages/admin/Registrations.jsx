@@ -233,7 +233,15 @@ export default function AdminRegistrations() {
                     </div>
                   )}
                 </td>
-                <td className="px-4 py-3 font-medium">{r.full_name}</td>
+                <td className="px-4 py-3 font-medium">
+                  {r.full_name}
+                  {r.attendee_type === 'karyawan' && (
+                    <span className="ml-1.5 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-blue-100 text-blue-700 whitespace-nowrap">Karyawan</span>
+                  )}
+                  {r.attendee_type === 'pekerja_gedung' && (
+                    <span className="ml-1.5 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-100 text-amber-700 whitespace-nowrap">Pekerja Gedung</span>
+                  )}
+                </td>
                 <td className="px-4 py-3">{r.phone}</td>
                 <td className="px-4 py-3">{r.email}</td>
                 <td className="px-4 py-3 text-center">{r.ticket_count || 1}</td>

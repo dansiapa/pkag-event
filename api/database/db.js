@@ -361,6 +361,17 @@ export async function initDatabase() {
     console.log('✅ Added checkin_logs.ticket_id column');
   } catch (e) { /* sudah ada */ }
 
+  // ---- Event Internal Astra + tipe peserta (karyawan / pekerja gedung) ----
+  try {
+    await client.execute('ALTER TABLE events ADD COLUMN internal_astra INTEGER DEFAULT 0');
+    console.log('✅ Added events.internal_astra column');
+  } catch (e) { /* sudah ada */ }
+
+  try {
+    await client.execute('ALTER TABLE registrations ADD COLUMN attendee_type TEXT');
+    console.log('✅ Added registrations.attendee_type column');
+  } catch (e) { /* sudah ada */ }
+
   await backfillEventTickets();
   
   console.log('✅ Database initialized (Turso)');

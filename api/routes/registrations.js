@@ -27,7 +27,7 @@ router.post('/',
   handleValidationErrors,
   async (req, res) => {
     try {
-      const { event_id, full_name, email, phone, organization, notes, ticket_count = 1 } = req.body;
+      const { event_id, full_name, email, phone, organization, notes, ticket_count = 1, attendee_type } = req.body;
       
       // Validate phone is required
       if (!phone || phone.trim() === '') {
@@ -55,11 +55,30 @@ router.post('/',
         return res.status(400).json({ success: false, message: `Tiket tidak cukup. Tersisa ${event.available_tickets} tiket` });
       }
 
+      // ---- Tipe peserta (khusus event Internal Astra) ----
+      // Event internal meminta peserta memilih "karyawan" atau "pekerja_gedung".
+      // Nilai dinormalkan ke dua opsi itu saja (abaikan nilai tak dikenal).
+      const VALID_ATTENDEE = ['karyawan', 'pekerja_gedung'];
+      const isInternalAstra = !!event.internal_astra;
+      const normalizedAttendee = VALID_ATTENDEE.includes(attendee_type) ? attendee_type : null;
+      // Event internal WAJIB memilih tipe peserta.
+      if (isInternalAstra && !normalizedAttendee) {
+        return res.status(400).json({
+          success: false,
+          message: 'Pilih tipe peserta: Karyawan Astra atau Pekerja Gedung Astra',
+          data: { field: 'attendee_type', reason: 'attendee_type_required' },
+        });
+      }
+
       // ---- Pembatasan prefix email ----
-      // Kalau event mengaktifkan pembatasan, email WAJIB domainnya ada di
-      // daftar prefix aktif. Pesan error sengaja mencantumkan prefix yang
-      // diizinkan supaya peserta tahu harus pakai domain mana.
-      if (event.restrict_email) {
+      // Prefix diwajibkan bila:
+      //   (a) event mencentang "Batasi Prefix Email" (perilaku lama), ATAU
+      //   (b) event Internal Astra DAN peserta memilih "Karyawan Astra".
+      // "Pekerja Gedung Astra" TIDAK dikenai prefix email Astra.
+      const requireEmailPrefix = !!event.restrict_email
+        || (isInternalAstra && normalizedAttendee === 'karyawan');
+
+      if (requireEmailPrefix) {
         const prefixes = await db.prepare(
           'SELECT prefix FROM email_prefixes WHERE is_active = 1'
         ).all();
@@ -128,11 +147,11 @@ router.post('/',
       let result;
       try {
         result = await db.prepare(`
-          INSERT INTO registrations (ticket_code, event_id, full_name, email, phone, organization, notes, ticket_count)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        `).run(ticketCode, event_id, full_name, normalizedEmail, normalizedPhone, organization || null, notes || null, ticketQty);
+          INSERT INTO registrations (ticket_code, event_id, full_name, email, phone, organization, notes, ticket_count, attendee_type)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(ticketCode, event_id, full_name, normalizedEmail, normalizedPhone, organization || null, notes || null, ticketQty, normalizedAttendee);
       } catch (e) {
-        // Fallback if ticket_count column doesn't exist
+        // Fallback if ticket_count/attendee_type column doesn't exist
         result = await db.prepare(`
           INSERT INTO registrations (ticket_code, event_id, full_name, email, phone, organization, notes)
           VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -387,13 +406,16 @@ router.get('/admin/export/:eventId', authenticateToken, requireAdmin, async (req
     
     // Generate CSV - satu baris per TIKET (bukan per pendaftaran) supaya
     // rekap kehadiran per orang bisa dilakukan langsung di Excel.
-    const headers = ['Kode Tiket', 'No Tiket', 'Nama', 'Email', 'No HP', 'Organisasi', 'Status', 'Check-in', 'Waktu Check-in', 'Tanggal Daftar'];
+    const headers = ['Kode Tiket', 'No Tiket', 'Nama', 'Email', 'No HP', 'Organisasi', 'Tipe Peserta', 'Status', 'Check-in', 'Waktu Check-in', 'Tanggal Daftar'];
     const rows = registrations.flatMap(r => {
       const list = ticketsByReg.get(r.id);
       const tickets = list?.length
         ? list
         // Fallback: pendaftaran tanpa baris tiket -> pakai kode utama.
         : [{ ticket_code: r.ticket_code, ticket_no: 1, check_in_status: r.check_in_status, checked_in_at: null }];
+      const attendeeLabel = r.attendee_type === 'karyawan' ? 'Karyawan Astra'
+        : r.attendee_type === 'pekerja_gedung' ? 'Pekerja Gedung Astra'
+        : '-';
       return tickets.map(t => [
         t.ticket_code,
         `${t.ticket_no || 1}/${r.ticket_count || 1}`,
@@ -401,6 +423,7 @@ router.get('/admin/export/:eventId', authenticateToken, requireAdmin, async (req
         r.email,
         r.phone || '-',
         r.organization || '-',
+        attendeeLabel,
         r.status,
         t.check_in_status === 'checked_in' ? 'Hadir' : 'Pending',
         t.checked_in_at || '-',

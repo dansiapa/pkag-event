@@ -20,8 +20,8 @@ export default function Register() {
   const [success, setSuccess] = useState(null);
   const [errors, setErrors] = useState({});
   const [settings, setSettings] = useState({});
-  const [form, setForm] = useState({ full_name: '', email: '', phone: '', organization: '', ticket_count: 1 });
-  // Prefix email yang diizinkan (hanya diambil bila event membatasi prefix)
+  const [form, setForm] = useState({ full_name: '', email: '', phone: '', organization: '', ticket_count: 1, attendee_type: '' });
+  // Prefix email yang diizinkan (diambil bila event membatasi prefix ATAU internal Astra)
   const [allowedPrefixes, setAllowedPrefixes] = useState([]);
 
   useEffect(() => {
@@ -29,9 +29,9 @@ export default function Register() {
       .then(([e, s]) => {
         setEvent(e.data.data);
         setSettings(s.data.data || {});
-        // Event membatasi prefix -> ambil daftar domain yang diizinkan
-        // supaya peserta tahu sebelum mengisi form.
-        if (e.data.data?.restrict_email) {
+        // Ambil daftar domain yang diizinkan bila event membatasi prefix ATAU
+        // event Internal Astra (karyawan Astra wajib email domain Astra).
+        if (e.data.data?.restrict_email || e.data.data?.internal_astra) {
           api.get('/email-prefixes')
             .then(r => setAllowedPrefixes(r.data.data || []))
             .catch(() => {});
@@ -43,7 +43,10 @@ export default function Register() {
 
   // Batas tiket mengikuti pengaturan event (default 2 seperti sebelumnya).
   const maxPerPerson = Math.min(Math.max(event?.max_ticket_per_person || 2, 1), 50);
-  const restrictEmail = !!event?.restrict_email;
+  const isInternalAstra = !!event?.internal_astra;
+  // Prefix email hanya diwajibkan untuk "Karyawan Astra" (bukan pekerja gedung),
+  // atau bila event memang mencentang "Batasi Prefix Email".
+  const requireEmailPrefix = !!event?.restrict_email || (isInternalAstra && form.attendee_type === 'karyawan');
 
   const handleChange = (e) => {
     setForm({ ...form, [e.target.name]: e.target.value });
@@ -71,9 +74,12 @@ export default function Register() {
     if (!form.full_name.trim()) errs.full_name = 'Nama wajib diisi';
     if (!form.email.trim()) errs.email = 'Email wajib diisi';
     else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) errs.email = 'Format email tidak valid';
-    else if (restrictEmail && allowedPrefixes.length && !emailAllowed(form.email)) {
+    else if (requireEmailPrefix && allowedPrefixes.length && !emailAllowed(form.email)) {
       // Sengaja tidak menampilkan daftar domain yang diizinkan.
       errs.email = EMAIL_NOT_ALLOWED_MSG;
+    }
+    if (isInternalAstra && !form.attendee_type) {
+      errs.attendee_type = 'Pilih tipe peserta (Karyawan Astra / Pekerja Gedung Astra)';
     }
     if (!form.phone.trim()) errs.phone = 'Nomor HP wajib diisi';
     else if (!/^[\d\s+()-]{10,15}$/.test(form.phone.replace(/\s/g, ''))) errs.phone = 'Format nomor HP tidak valid';
@@ -97,6 +103,7 @@ export default function Register() {
       const field = d?.data?.field;
       if (field === 'email') setErrors({ email: msg });
       else if (field === 'phone') setErrors({ phone: msg });
+      else if (field === 'attendee_type') setErrors({ attendee_type: msg });
       else if (msg.includes('HP') || msg.includes('phone')) setErrors({ phone: msg });
       else setErrors({ submit: msg });
     } finally {
@@ -287,6 +294,65 @@ export default function Register() {
                   error={errors.email}
                   placeholder="email@contoh.com"
                 />
+
+                {/* Pilihan tipe peserta — hanya untuk Event Internal Astra */}
+                {isInternalAstra && (
+                  <div>
+                    <label className="block text-sm font-medium text-slate-700 mb-2">
+                      Tipe Peserta <span className="text-red-500">*</span>
+                    </label>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <label
+                        className={`flex items-start gap-2 p-3 rounded-lg border cursor-pointer transition-colors ${
+                          form.attendee_type === 'karyawan'
+                            ? 'border-[#002B5C] bg-blue-50'
+                            : 'border-slate-200 hover:border-slate-300'
+                        }`}
+                      >
+                        <input
+                          type="radio"
+                          name="attendee_type"
+                          value="karyawan"
+                          checked={form.attendee_type === 'karyawan'}
+                          onChange={handleChange}
+                          className="mt-0.5"
+                        />
+                        <span className="flex-1">
+                          <span className="block text-sm font-medium text-slate-800">Karyawan Astra</span>
+                          <span className="block text-xs text-slate-500 mt-0.5">
+                            Wajib menggunakan email dengan domain Astra.
+                          </span>
+                        </span>
+                      </label>
+                      <label
+                        className={`flex items-start gap-2 p-3 rounded-lg border cursor-pointer transition-colors ${
+                          form.attendee_type === 'pekerja_gedung'
+                            ? 'border-[#002B5C] bg-blue-50'
+                            : 'border-slate-200 hover:border-slate-300'
+                        }`}
+                      >
+                        <input
+                          type="radio"
+                          name="attendee_type"
+                          value="pekerja_gedung"
+                          checked={form.attendee_type === 'pekerja_gedung'}
+                          onChange={handleChange}
+                          className="mt-0.5"
+                        />
+                        <span className="flex-1">
+                          <span className="block text-sm font-medium text-slate-800">Pekerja Gedung Astra</span>
+                          <span className="block text-xs text-slate-500 mt-0.5">
+                            Boleh menggunakan email apa saja.
+                          </span>
+                        </span>
+                      </label>
+                    </div>
+                    {errors.attendee_type && (
+                      <p className="mt-1 text-xs text-red-600">{errors.attendee_type}</p>
+                    )}
+                  </div>
+                )}
+
                 <Input 
                   label="No. HP" 
                   name="phone" 

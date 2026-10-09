@@ -9,7 +9,7 @@ import { compressImage } from '../../utils/imageCompressor';
 const MAX_UPLOAD_MB = 4;
 const MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024;
 
-const defaultForm = { name_id: '', name_en: '', description_id: '', description_en: '', event_date: '', location: '', total_tickets: 100, restrict_email: false, max_ticket_per_person: 2 };
+const defaultForm = { name_id: '', name_en: '', description_id: '', description_en: '', event_date: '', location: '', total_tickets: 100, restrict_email: false, max_ticket_per_person: 2, internal_astra: false };
 
 // Batas atas untuk "maks tiket per orang" (dicek juga di backend).
 const MAX_PER_PERSON = 50;
@@ -130,7 +130,8 @@ export default function AdminEvents() {
       description_id: event.description_id || '', description_en: event.description_en || '',
       event_date: event.event_date?.slice(0, 16), location: event.location || '', total_tickets: event.total_tickets,
       restrict_email: !!event.restrict_email,
-      max_ticket_per_person: event.max_ticket_per_person || 2
+      max_ticket_per_person: event.max_ticket_per_person || 2,
+      internal_astra: !!event.internal_astra
     });
     clearPoster();
     setShowModal(true);
@@ -162,7 +163,7 @@ export default function AdminEvents() {
       <div className="flex items-center justify-between mb-6">
         <h1 className="text-2xl font-bold">Events</h1>
         {isAdmin && (
-          <Button onClick={() => { setEditing(null); setForm({ name_id: '', name_en: '', description_id: '', description_en: '', event_date: '', location: '', total_tickets: 100, restrict_email: false, max_ticket_per_person: 2 }); setPosterFile(null); setPosterPreview(null); setShowModal(true); }}>
+          <Button onClick={() => { setEditing(null); setForm({ name_id: '', name_en: '', description_id: '', description_en: '', event_date: '', location: '', total_tickets: 100, restrict_email: false, max_ticket_per_person: 2, internal_astra: false }); setPosterFile(null); setPosterPreview(null); setShowModal(true); }}>
             <PlusIcon className="w-4 h-4 mr-2" />Tambah Event
           </Button>
         )}
@@ -273,6 +274,29 @@ export default function AdminEvents() {
                   {form.restrict_email
                     ? 'Hanya email dengan domain dari menu "Prefix Email" yang boleh mendaftar.'
                     : 'Belum dicentang — peserta boleh memakai email apa saja.'}
+                </span>
+              </span>
+            </label>
+          </div>
+
+          {/* Event Internal Astra — peserta memilih Karyawan / Pekerja Gedung */}
+          <div className="p-3 rounded-lg border border-dashed border-amber-300 bg-amber-50">
+            <label className="flex items-start gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                className="mt-0.5"
+                checked={!!form.internal_astra}
+                onChange={e => setForm({ ...form, internal_astra: e.target.checked })}
+              />
+              <span className="flex-1">
+                <span className="flex items-center gap-1.5 text-sm font-medium text-gray-700">
+                  <UsersIcon className="w-4 h-4 text-amber-600" />
+                  Event Internal Astra
+                </span>
+                <span className="block text-xs text-gray-500 mt-0.5">
+                  {form.internal_astra
+                    ? 'Saat checkout, peserta memilih "Karyawan Astra" atau "Pekerja Gedung Astra". Karyawan Astra wajib memakai email domain Astra (prefix).'
+                    : 'Nonaktif — peserta tidak diminta memilih tipe karyawan/pekerja gedung.'}
                 </span>
               </span>
             </label>
