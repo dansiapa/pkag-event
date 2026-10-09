@@ -30,6 +30,20 @@ const operators = [
  */
 const oneLine = (v) => String(v ?? '').replace(/[ \t]*\r?\n[ \t]*/g, ' · ');
 
+/**
+ * Normalisasi nilai tanggal DB untuk input <input type="datetime-local">.
+ * Nilai di DB bisa berupa ISO UTC ("2026-10-09T02:00:00.000Z") maupun format
+ * lama "2026-10-09 09:00:00". Input HTML butuh "YYYY-MM-DDTHH:mm" dalam waktu
+ * LOKAL, jadi kita parse lalu format ulang pakai getter lokal (bukan slice).
+ */
+const toLocalInput = (v) => {
+  if (!v) return '';
+  const d = new Date(v);
+  if (isNaN(d.getTime())) return '';
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
+
 const emptyForm = { title_id: '', description_id: '', is_public: true, allow_multiple: false, fields: [], sections: [] };
 const emptyField = { field_type: 'text', label_id: '', options: [], is_required: false, file_allowed: 'both', max_size_mb: 20 };
 const emptySection = { title_id: '', description_id: '', condition_field_id: null, condition_operator: 'equals', condition_value: '', fields: [] };
@@ -255,11 +269,21 @@ export default function AdminForms() {
     })();
     if (emptyFieldLoc) { toast.error(`Label pertanyaan #${emptyFieldLoc.idx + 1} di Section "${sections[emptyFieldLoc.s].title_id}" wajib diisi`); return; }
 
+    // Validasi scheduler: bila kedua sisi diisi, waktu mulai harus < waktu akhir
+    if (form.start_date && form.end_date && new Date(form.start_date) >= new Date(form.end_date)) {
+      toast.error('Waktu "Mulai aktif" harus lebih awal dari "Berakhir nonaktif"');
+      return;
+    }
+
     setSaving(true);
     const cleaned = {
       ...form,
       title_en: form.title_en || form.title_id,
       success_message_en: form.success_message_en || form.success_message_id,
+      // Kirim jadwal dalam format yang bisa dibandingkan backend (ISO-ish).
+      // Kosong -> null agar tidak memicu blokir "not yet open/closed".
+      start_date: form.start_date ? new Date(form.start_date).toISOString() : null,
+      end_date: form.end_date ? new Date(form.end_date).toISOString() : null,
       fields: flattenSections(sections),
     };
     try {
@@ -381,6 +405,63 @@ function FormModal({ show, onClose, form, setForm, onSubmit, saving, editing, fi
         <div className="flex gap-4">
           <label className="flex items-center gap-2"><input type="checkbox" checked={form.is_public} onChange={e => setForm({...form, is_public: e.target.checked})} />Public</label>
           <label className="flex items-center gap-2"><input type="checkbox" checked={form.allow_multiple} onChange={e => setForm({...form, allow_multiple: e.target.checked})} />Allow Multiple</label>
+        </div>
+
+        {/* ---- Scheduler (Opsional): atur kapan form aktif/nonaktif otomatis ---- */}
+        <div className="border rounded-lg p-4 bg-gradient-to-br from-blue-50/60 to-slate-50">
+          <div className="flex justify-between items-center mb-3">
+            <div>
+              <h3 className="font-semibold">Scheduler Form (Opsional)</h3>
+              <p className="text-xs text-gray-500">Buka &amp; tutup form otomatis sesuai jadwal. Biarkan kosong bila ingin dikontrol manual lewat tombol Aktif/Nonaktif.</p>
+            </div>
+            <label className="flex items-center gap-2 text-sm font-medium whitespace-nowrap">
+              <input
+                type="checkbox"
+                checked={!!(form.start_date || form.end_date)}
+                onChange={e => {
+                  if (!e.target.checked) {
+                    // Matikan scheduler -> kosongkan jadwal
+                    setForm({ ...form, start_date: '', end_date: '' });
+                  } else if (!form.start_date && !form.end_date) {
+                    // Nyalakan scheduler -> isi mulai = sekarang agar langsung terlihat
+                    const now = new Date();
+                    const pad = (n) => String(n).padStart(2, '0');
+                    const local = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
+                    setForm({ ...form, start_date: local, end_date: '' });
+                  }
+                }}
+              />
+              Aktifkan Scheduler
+            </label>
+          </div>
+
+          {(form.start_date || form.end_date) ? (
+            <>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs text-gray-500 mb-1">Mulai aktif (buka pendaftaran)</label>
+                  <input
+                    type="datetime-local"
+                    value={toLocalInput(form.start_date)}
+                    onChange={e => setForm({ ...form, start_date: e.target.value })}
+                    className="w-full px-2 py-1 border rounded text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-gray-500 mb-1">Berakhir nonaktif (tutup pendaftaran)</label>
+                  <input
+                    type="datetime-local"
+                    value={toLocalInput(form.end_date)}
+                    onChange={e => setForm({ ...form, end_date: e.target.value })}
+                    className="w-full px-2 py-1 border rounded text-sm"
+                  />
+                </div>
+              </div>
+              <p className="text-xs text-gray-500 mt-2">Kosongkan salah satu bila hanya ingin mengatur satu sisi (mis. hanya mulai, tanpa batas akhir). Form tetap mengikuti status Aktif/Nonaktif manual.</p>
+            </>
+          ) : (
+            <p className="text-xs text-gray-500">Scheduler nonaktif — form dibuka/ditutup manual via tombol Aktif/Nonaktif di daftar.</p>
+          )}
         </div>
 
         <div className="border-t pt-4">

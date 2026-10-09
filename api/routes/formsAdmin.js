@@ -143,13 +143,20 @@ router.put('/:id', authenticateToken, requireAdmin, sanitizeAll, async (req, res
     
     const existing = await db.prepare('SELECT * FROM forms WHERE id = ?').get(id);
     if (!existing) return res.status(404).json({ success: false, message: 'Form not found' });
-    
+
+    // Nilai jadwal: bedakan "tidak dikirim" (pertahankan) dari "dikirim kosong"
+    // (bersihkan scheduler). Tombol toggle aktif hanya mengirim is_active, jadi
+    // start_date/end_date harus tetap dipertahankan saat field tidak ada di body.
+    const body = raw(req);
+    const schedStart = ('start_date' in body) ? (start_date || null) : existing.start_date;
+    const schedEnd = ('end_date' in body) ? (end_date || null) : existing.end_date;
+
     await db.prepare(`
       UPDATE forms SET title_id=?, title_en=?, description_id=?, description_en=?, success_message_id=?, success_message_en=?, is_active=?, is_public=?, allow_multiple=?, start_date=?, end_date=?, updated_at=CURRENT_TIMESTAMP WHERE id=?
     `).run(title_id ?? existing.title_id, title_en || title_id || existing.title_en, description_id ?? existing.description_id, description_en || description_id || existing.description_en,
       success_message_id ?? existing.success_message_id, success_message_en || success_message_id || existing.success_message_en,
       is_active ?? existing.is_active, is_public ?? existing.is_public, allow_multiple ?? existing.allow_multiple,
-      start_date ?? existing.start_date, end_date ?? existing.end_date, id);
+      schedStart, schedEnd, id);
     
     if (fields && Array.isArray(fields) && fields.length) {
       // Batch 1: hapus field lama + insert semua field baru sekaligus

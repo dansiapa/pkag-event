@@ -1,7 +1,13 @@
 import { useState, useEffect } from 'react';
-import { DownloadIcon, SearchIcon, UsersIcon, TicketIcon, CheckCircleIcon } from '../../components/icons';
+import { DownloadIcon, SearchIcon, UsersIcon, TicketIcon, CheckCircleIcon, RefreshIcon, QrCodeIcon } from '../../components/icons';
 import { Card, Button, Loading, toast } from '../../components/ui';
 import api from '../../utils/api';
+
+// Normalisasi daftar tiket sebuah pendaftaran (data lama tanpa event_tickets
+// ditampilkan sebagai satu tiket dari kode utama pendaftaran).
+const getTickets = (r) => r.tickets?.length
+  ? r.tickets
+  : [{ ticket_code: r.ticket_code, ticket_no: 1, check_in_status: r.check_in_status }];
 
 export default function AdminRegistrations() {
   const [events, setEvents] = useState([]);
@@ -9,6 +15,10 @@ export default function AdminRegistrations() {
   const [selectedEvent, setSelectedEvent] = useState('');
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  // ---- Absen manual (fallback bila scanner usher gagal/retry) ----
+  const [manualReg, setManualReg] = useState('');   // id pendaftar terpilih
+  const [manualTicket, setManualTicket] = useState(''); // ticket_code terpilih / diketik
+  const [processing, setProcessing] = useState(null); // ticket_code yang sedang diproses
 
   useEffect(() => {
     api.get('/events/admin/all').then(res => setEvents(res.data.data || []))
@@ -22,7 +32,48 @@ export default function AdminRegistrations() {
         .then(res => setRegistrations(res.data.data || []))
         .finally(() => setLoading(false));
     } else setRegistrations([]);
+    // Reset pilihan absen manual saat ganti event
+    setManualReg(''); setManualTicket('');
   }, [selectedEvent]);
+
+  // Muat ulang daftar pendaftaran (dipakai setelah aksi absen manual)
+  const refreshRegistrations = () => {
+    if (!selectedEvent) return;
+    api.get(`/registrations/admin/all?event_id=${selectedEvent}`)
+      .then(res => setRegistrations(res.data.data || []))
+      .catch(() => {});
+  };
+
+  // Tandai HADIR satu tiket secara manual (fallback scanner usher).
+  // Memakai endpoint check-in resmi agar log & aturan (event, status) tetap konsisten.
+  const handleManualCheckin = async (code) => {
+    const c = (code || '').trim().toUpperCase();
+    if (!c) { toast.error('Kode tiket wajib diisi'); return; }
+    if (!selectedEvent) { toast.error('Pilih event dulu'); return; }
+    setProcessing(c);
+    try {
+      const res = await api.post(`/checkin/${selectedEvent}/${c}`);
+      toast.success(res.data?.message || 'Berhasil ditandai hadir');
+      refreshRegistrations();
+    } catch (err) {
+      const d = err.response?.data;
+      toast.error(d?.message || 'Gagal menandai hadir');
+    } finally { setProcessing(null); }
+  };
+
+  // Batalkan status hadir (reset) satu tiket.
+  const handleManualUndo = async (code) => {
+    const c = (code || '').trim().toUpperCase();
+    if (!c || !selectedEvent) return;
+    setProcessing(c);
+    try {
+      const res = await api.post(`/checkin/undo/${selectedEvent}/${c}`);
+      toast.success(res.data?.message || 'Status hadir dibatalkan');
+      refreshRegistrations();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Gagal membatalkan');
+    } finally { setProcessing(null); }
+  };
 
   const handleExport = () => {
     if (!selectedEvent) return;
@@ -74,10 +125,96 @@ export default function AdminRegistrations() {
           <SearchIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
           <input type="text" placeholder="Cari..." value={search} onChange={e => setSearch(e.target.value)} className="w-full pl-10 pr-4 py-2 border rounded-lg" />
         </div>
+
+        {/* ---- Absen Manual (fallback bila scanner usher gagal/retry) ---- */}
+        <Card className="p-4 mb-6 border-l-4 border-l-[#002B5C]">
+          <div className="flex items-center gap-2 mb-3">
+            <QrCodeIcon className="w-5 h-5 text-[#002B5C]" />
+            <div>
+              <h3 className="font-semibold">Absen Manual</h3>
+              <p className="text-xs text-gray-500">Tandai kehadiran bila scanner usher bermasalah. Pilih nama peserta atau ketik kode barcode-nya.</p>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+            <div className="md:col-span-5">
+              <label className="block text-xs text-gray-500 mb-1">Pilih Nama Peserta</label>
+              <select
+                value={manualReg}
+                onChange={e => {
+                  const id = e.target.value;
+                  setManualReg(id);
+                  const reg = registrations.find(r => String(r.id) === String(id));
+                  const first = reg ? getTickets(reg)[0] : null;
+                  setManualTicket(first ? first.ticket_code : '');
+                }}
+                className="w-full px-3 py-2 border rounded-lg text-sm"
+              >
+                <option value="">-- Pilih peserta --</option>
+                {registrations.map(r => (
+                  <option key={r.id} value={r.id}>{r.full_name} · {r.phone || '-'}</option>
+                ))}
+              </select>
+            </div>
+            <div className="md:col-span-4">
+              <label className="block text-xs text-gray-500 mb-1">Kode Barcode Tiket</label>
+              <input
+                type="text"
+                value={manualTicket}
+                onChange={e => setManualTicket(e.target.value.toUpperCase())}
+                placeholder="PKAG-XXXXXXXXXXXX"
+                className="w-full px-3 py-2 border rounded-lg text-sm font-mono uppercase"
+              />
+            </div>
+            <div className="md:col-span-3 flex gap-2">
+              <Button
+                size="sm"
+                onClick={() => handleManualCheckin(manualTicket)}
+                loading={processing === (manualTicket || '').trim().toUpperCase()}
+                disabled={!manualTicket}
+                title="Tandai HADIR"
+              >
+                <CheckCircleIcon className="w-4 h-4 mr-1" />Hadirkan
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => handleManualUndo(manualTicket)}
+                loading={processing === (manualTicket || '').trim().toUpperCase()}
+                disabled={!manualTicket}
+                title="Batalkan status hadir (reset)"
+              >
+                <RefreshIcon className="w-4 h-4 mr-1" />Reset
+              </Button>
+            </div>
+          </div>
+          {manualReg && (() => {
+            const reg = registrations.find(r => String(r.id) === String(manualReg));
+            if (!reg) return null;
+            const list = getTickets(reg);
+            if (list.length <= 1) return null;
+            return (
+              <div className="mt-3">
+                <p className="text-xs text-gray-500 mb-1">Peserta ini punya {list.length} tiket — pilih tiket yang ingin diabsen:</p>
+                <div className="flex flex-wrap gap-2">
+                  {list.map(t => (
+                    <button
+                      key={t.ticket_no}
+                      type="button"
+                      onClick={() => setManualTicket(t.ticket_code)}
+                      className={`px-2 py-1 rounded border text-xs font-mono ${manualTicket === t.ticket_code ? 'bg-[#002B5C] text-white border-[#002B5C]' : 'bg-white hover:bg-gray-50'}`}
+                    >
+                      #{t.ticket_no} {t.ticket_code} {t.check_in_status === 'checked_in' ? '✓' : ''}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
+        </Card>
         {loading ? <Loading /> : !filtered.length ? <Card className="p-8 text-center text-gray-500">Belum ada data</Card> : (
           <Card className="overflow-x-auto"><table className="w-full text-sm">
             <thead className="bg-gray-50 border-b"><tr>
-              {['Kode','Nama','No HP','Email','Tiket','Status'].map(h => <th key={h} className="px-4 py-3 text-left font-medium">{h}</th>)}
+              {['Kode','Nama','No HP','Email','Tiket','Status','Aksi'].map(h => <th key={h} className="px-4 py-3 text-left font-medium">{h}</th>)}
             </tr></thead>
             <tbody className="divide-y">{filtered.map(r => {
               const tickets = r.tickets?.length ? r.tickets : [{ ticket_code: r.ticket_code, ticket_no: 1, check_in_status: r.check_in_status }];
@@ -116,6 +253,71 @@ export default function AdminRegistrations() {
                       </span>
                     );
                   })()}
+                </td>
+                <td className="px-4 py-3">
+                  {tickets.length === 1 ? (
+                    (() => {
+                      const t = tickets[0];
+                      const hadir = t.check_in_status === 'checked_in';
+                      const busy = processing === t.ticket_code;
+                      return (
+                        <div className="flex gap-1">
+                          <Button
+                            size="xs"
+                            variant={hadir ? 'secondary' : 'success'}
+                            disabled={hadir}
+                            loading={busy}
+                            onClick={() => handleManualCheckin(t.ticket_code)}
+                            title={hadir ? 'Sudah hadir' : 'Tandai hadir'}
+                          >
+                            {!hadir && <CheckCircleIcon className="w-3 h-3 mr-1" />}Hadir
+                          </Button>
+                          <Button
+                            size="xs"
+                            variant="secondary"
+                            disabled={!hadir}
+                            loading={busy}
+                            onClick={() => handleManualUndo(t.ticket_code)}
+                            title="Reset status hadir"
+                          >
+                            <RefreshIcon className="w-3 h-3 mr-1" />Reset
+                          </Button>
+                        </div>
+                      );
+                    })()
+                  ) : (
+                    <div className="flex flex-col gap-1">
+                      {tickets.map(t => {
+                        const hadir = t.check_in_status === 'checked_in';
+                        const busy = processing === t.ticket_code;
+                        return (
+                          <div key={t.ticket_no} className="flex items-center gap-1">
+                            <span className="text-[11px] text-gray-500 font-mono w-6">#{t.ticket_no}</span>
+                            <Button
+                              size="xs"
+                              variant={hadir ? 'secondary' : 'success'}
+                              disabled={hadir}
+                              loading={busy}
+                              onClick={() => handleManualCheckin(t.ticket_code)}
+                              title={hadir ? `Tiket #${t.ticket_no} sudah hadir` : `Tandai tiket #${t.ticket_no} hadir`}
+                            >
+                              {!hadir && <CheckCircleIcon className="w-3 h-3 mr-1" />}Hadir
+                            </Button>
+                            <Button
+                              size="xs"
+                              variant="secondary"
+                              disabled={!hadir}
+                              loading={busy}
+                              onClick={() => handleManualUndo(t.ticket_code)}
+                              title={`Reset tiket #${t.ticket_no}`}
+                            >
+                              <RefreshIcon className="w-3 h-3" />
+                            </Button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </td>
               </tr>
               );
