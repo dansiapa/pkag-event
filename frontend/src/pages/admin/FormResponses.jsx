@@ -31,7 +31,26 @@ export default function FormResponses() {
 
   const allResponses = responses.responses || [];
   const fields = responses.fields || [];
-  const filtered = allResponses.filter(r => {
+
+  // Respons dianggap TIDAK LENGKAP (disembunyikan dari tabel & CSV) bila ada
+  // field WAJIB (is_required) yang jawabannya kosong/null. Field heading/paragraph
+  // dan field bersyarat (kondisional, condition_field_id terisi) TIDAK dihitung
+  // karena belum tentu terisi/relevan untuk setiap responden.
+  const isAnswerEmpty = (r, f) => {
+    if (f.field_type === 'file') {
+      const af = r.answer_files?.[f.id];
+      return !af || (!af.name && !af.view_link && !af.drive_file_id);
+    }
+    const v = r.answers?.[f.id];
+    return v === undefined || v === null || String(v).trim() === '';
+  };
+  const requiredFields = fields.filter(f =>
+    f.is_required && f.field_type !== 'heading' && f.field_type !== 'paragraph' &&
+    (f.condition_field_id === null || f.condition_field_id === undefined || f.condition_field_id === '')
+  );
+  const completeResponses = allResponses.filter(r => !requiredFields.some(f => isAnswerEmpty(r, f)));
+
+  const filtered = completeResponses.filter(r => {
     const q = search.toLowerCase();
     if (!q) return true;
     const values = [
@@ -132,8 +151,8 @@ export default function FormResponses() {
       </div>
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
         <Card className="p-4">
-          <p className="text-2xl font-bold">{allResponses.length}</p>
-          <p className="text-sm text-gray-500">Total Response</p>
+          <p className="text-2xl font-bold">{completeResponses.length}</p>
+          <p className="text-sm text-gray-500">Total Response (Lengkap)</p>
         </Card>
         <Card className="p-4">
           <p className="text-2xl font-bold">{fields.length}</p>
@@ -144,6 +163,11 @@ export default function FormResponses() {
           <p className="text-sm text-gray-500">Hasil Filter</p>
         </Card>
       </div>
+      {allResponses.length - completeResponses.length > 0 && (
+        <p className="text-xs text-amber-600 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mb-4">
+          {allResponses.length - completeResponses.length} respons tidak lengkap (ada field wajib kosong) disembunyikan dari tampilan &amp; CSV.
+        </p>
+      )}
 
       <div className="relative mb-4">
         <SearchIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />

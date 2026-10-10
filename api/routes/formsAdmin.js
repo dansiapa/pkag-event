@@ -203,8 +203,10 @@ router.get('/:id/responses', authenticateToken, requireAdmin, async (req, res) =
   try {
     const { id } = req.params;
     const responses = await db.prepare('SELECT * FROM form_responses WHERE form_id = ? ORDER BY submitted_at DESC').all(id);
-    // SEMUA field jadi kolom (termasuk heading/paragraph), urut sesuai form
-    const fields = (await db.prepare('SELECT id, label_id, label_en, field_type FROM form_fields WHERE form_id = ? ORDER BY display_order').all(id))
+    // SEMUA field jadi kolom (termasuk heading/paragraph), urut sesuai form.
+    // Sertakan is_required & condition_field_id agar frontend bisa menyaring
+    // respons yang field wajibnya kosong (dianggap tidak lengkap).
+    const fields = (await db.prepare('SELECT id, label_id, label_en, field_type, is_required, condition_field_id FROM form_fields WHERE form_id = ? ORDER BY display_order').all(id))
       .map(f => ({ ...f, label_id: decodeHtml(f.label_id), label_en: decodeHtml(f.label_en) }));
     
     for (const r of responses) {
