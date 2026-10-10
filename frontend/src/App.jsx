@@ -1,5 +1,5 @@
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
-import { useEffect } from 'react';
+import { BrowserRouter, Routes, Route, Navigate, useNavigate } from 'react-router-dom';
+import { useEffect, useRef } from 'react';
 import { ToastContainer } from './components/ui';
 import { useAuthStore } from './hooks/useAuth';
 import { useAbsensiAuthStore } from './hooks/useAbsensiAuth';
@@ -70,6 +70,59 @@ function AbsensiStaff({ children }) {
   );
 }
 
+// Penjaga global modul absensi (di dalam Router):
+// - Auto-logout 5 menit tanpa aktivitas (mouse/keys/scroll/touch/click).
+// - Logout otomatis saat deploy baru (hash bundle di index.html berubah).
+// Menjaga SEMUA halaman /absensi/* termasuk yang tanpa sidebar
+// (Scan, Absensi Saya, isi Form). Area staff juga dijaga Layout.
+function AbsensiIdleGuard() {
+  const navigate = useNavigate();
+  const idleTimer = useRef(null);
+  useEffect(() => {
+    const { logout } = useAbsensiAuthStore.getState();
+    const doIdleLogout = async () => {
+      if (!window.location.pathname.startsWith('/absensi')) return;
+      if (window.location.pathname === '/absensi/login') return;
+      try { await logout(); } catch { /* abaikan */ }
+      navigate('/absensi/login', { replace: true });
+    };
+    const reset = () => {
+      if (idleTimer.current) clearTimeout(idleTimer.current);
+      idleTimer.current = setTimeout(doIdleLogout, 5 * 60 * 1000);
+    };
+    const events = ['mousemove', 'mousedown', 'keydown', 'scroll', 'touchstart', 'click'];
+    events.forEach((ev) => window.addEventListener(ev, reset, { passive: true }));
+    reset();
+    return () => {
+      if (idleTimer.current) clearTimeout(idleTimer.current);
+      events.forEach((ev) => window.removeEventListener(ev, reset));
+    };
+  }, [navigate]);
+
+  useEffect(() => {
+    let stop = false;
+    const check = async () => {
+      try {
+        if (!window.location.pathname.startsWith('/absensi')) return;
+        const res = await fetch('/', { cache: 'no-store' });
+        if (stop) return;
+        const text = await res.text();
+        const m = text.match(/\/assets\/index-[A-Za-z0-9_-]+\.js/);
+        const cur = m ? m[0] : text.slice(0, 200);
+        const prev = window.__pkagHtmlHash;
+        if (!prev) { window.__pkagHtmlHash = cur; return; }
+        if (prev !== cur) {
+          try { await useAbsensiAuthStore.getState().logout(); } catch { /* abaikan */ }
+          if (window.location.pathname !== '/absensi/login') navigate('/absensi/login', { replace: true });
+        }
+      } catch { /* offline -> abaikan */ }
+    };
+    const t = setInterval(check, 60 * 1000);
+    return () => { stop = true; clearInterval(t); };
+  }, [navigate]);
+  return null;
+}
+
 
 // Protected Route
 function ProtectedRoute({ children, requireAdmin = false }) {
@@ -86,6 +139,7 @@ function ProtectedRoute({ children, requireAdmin = false }) {
 export default function App() {
   return (
     <BrowserRouter>
+      <AbsensiIdleGuard />
       <Routes>
         {/* Public Routes */}
         <Route path="/" element={<Landing />} />

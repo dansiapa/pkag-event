@@ -106,7 +106,10 @@ CREATE TABLE IF NOT EXISTS absensi_sessions (
     ip TEXT,
     created_at TEXT,
     last_seen_at TEXT,
-    expires_at TEXT
+    expires_at TEXT,
+    -- ID build/deploy saat sesi dibuat; bila build server berubah (redeploy),
+    -- sesi lama otomatis dianggap mati -> logout saat redeploy.
+    build_id TEXT
 );
 
 -- Pengaturan modul absensi (key-value sederhana)

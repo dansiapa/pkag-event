@@ -152,6 +152,8 @@ export async function initAbsensiDatabase() {
       'ALTER TABLE absensi_records ADD COLUMN device_info TEXT',
       'ALTER TABLE absensi_points ADD COLUMN valid_from TEXT',
       'ALTER TABLE absensi_points ADD COLUMN valid_until TEXT',
+      // Pengetatan sesi: idle 5 menit + logout saat redeploy
+      'ALTER TABLE absensi_sessions ADD COLUMN build_id TEXT',
     ];
     for (const sql of migrations) {
       try { await client.execute(sql); } catch { /* kolom sudah ada */ }

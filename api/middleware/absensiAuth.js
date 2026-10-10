@@ -101,6 +101,17 @@ function expiryFromNow() {
   return new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
 }
 
+// Ambang tidak-aktif (menit) sebelum sesi absensi dianggap mati. Default 5 menit.
+function absensiIdleMinutes() {
+  const n = parseInt(String(process.env.ABSENSI_SESSION_IDLE_MINUTES || process.env.SESSION_IDLE_MINUTES || '5'), 10);
+  return Number.isFinite(n) && n > 0 ? n : 5;
+}
+
+// ID build/deploy saat ini — berubah setiap redeploy -> paksa logout semua sesi lama.
+function absensiBuildId() {
+  return process.env.BUILD_ID || process.env.VERCEL_GIT_COMMIT_SHA || '';
+}
+
 /** Catat sesi login absensi (kontrol multi-login per pengguna). */
 export async function createAbsensiSession(user, token, req) {
   const sessionId = crypto.randomUUID();
@@ -110,8 +121,8 @@ export async function createAbsensiSession(user, token, req) {
     }
     const now = wibStamp();
     await absensiDb.prepare(`
-      INSERT INTO absensi_sessions (user_id, session_id, token_hash, user_agent, ip, created_at, last_seen_at, expires_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO absensi_sessions (user_id, session_id, token_hash, user_agent, ip, created_at, last_seen_at, expires_at, build_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       user.id,
       sessionId,
@@ -121,6 +132,7 @@ export async function createAbsensiSession(user, token, req) {
       now.datetime,
       now.datetime,
       expiryFromNow(),
+      absensiBuildId() || null,
     );
   } catch (e) {
     console.error('[ABSENSI] createSession error:', e.message);
@@ -131,10 +143,46 @@ export async function createAbsensiSession(user, token, req) {
 export async function isAbsensiSessionActive(sessionId) {
   if (!sessionId) return true;
   try {
-    const row = await absensiDb.prepare('SELECT session_id FROM absensi_sessions WHERE session_id = ?').get(sessionId);
-    return Boolean(row);
+    // Hitung idle langsung di SQL (UTC, aman beda zona waktu)
+    const row = await absensiDb.prepare(`
+      SELECT session_id, expires_at, build_id,
+             (julianday('now') - julianday(COALESCE(last_seen_at, created_at))) * 1440.0 AS idle_min
+      FROM absensi_sessions WHERE session_id = ?
+    `).get(sessionId);
+    if (!row) return false;
+
+    // (1) Kedaluwarsa absolut (mengikuti umur refresh token)
+    if (row.expires_at && new Date(row.expires_at) < new Date()) {
+      try { await absensiDb.prepare('DELETE FROM absensi_sessions WHERE session_id = ?').run(sessionId); } catch {}
+      return false;
+    }
+
+    // (2) Build/deploy berubah -> paksa logout semua sesi lama (logout saat redeploy)
+    const cur = absensiBuildId();
+    if (cur && row.build_id && row.build_id !== cur) {
+      try { await absensiDb.prepare('DELETE FROM absensi_sessions WHERE session_id = ?').run(sessionId); } catch {}
+      return false;
+    }
+
+    // (3) Tidak ada aktivitas > ambang idle -> anggap mati (auto-logout 5 menit)
+    if (typeof row.idle_min === 'number' && row.idle_min > absensiIdleMinutes()) {
+      try { await absensiDb.prepare('DELETE FROM absensi_sessions WHERE session_id = ?').run(sessionId); } catch {}
+      return false;
+    }
+
+    return true;
   } catch {
     return true; // fail-open: gangguan DB jangan mengunci semua pengguna
+  }
+}
+
+/** Perbarui last_seen_at saat ada aktivitas (dipanggil middleware tiap request). */
+export async function touchAbsensiSession(sessionId) {
+  if (!sessionId) return;
+  try {
+    await absensiDb.prepare(`UPDATE absensi_sessions SET last_seen_at = CURRENT_TIMESTAMP WHERE session_id = ?`).run(sessionId);
+  } catch (e) {
+    console.error('[ABSENSI] touchSession error:', e.message);
   }
 }
 
@@ -170,13 +218,18 @@ export async function authenticateAbsensi(req, res, next) {
     // Token dari aplikasi event tidak akan punya scope absensi
     if (decoded.scope && decoded.scope !== 'absensi') throw new Error('Wrong scope');
 
+    // Sesi harus aktif: mati bila idle > 5 menit, build berubah (redeploy),
+    // kedaluwarsa, atau login di perangkat lain.
     if (decoded.sid && !(await isAbsensiSessionActive(decoded.sid))) {
       return res.status(401).json({
         success: false,
-        message: 'Sesi berakhir: akun ini login di perangkat lain',
+        message: 'Sesi berakhir (tidak ada aktivitas atau sudah login di perangkat lain). Silakan login kembali.',
         code: 'SESSION_REVOKED',
       });
     }
+    // Aktivitas terdeteksi -> perbarui timer idle (auto-logout 5 menit).
+    // Jangan await agar tidak menambah latensi request.
+    if (decoded.sid) touchAbsensiSession(decoded.sid);
 
     req.absensiUser = decoded;
     req.absensiToken = token;

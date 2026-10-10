@@ -41,6 +41,19 @@ absensiApi.interceptors.response.use(
     const status = error.response?.status;
     const original = error.config || {};
     const isAuthEndpoint = String(original.url || '').includes('/auth/');
+    const code = error.response?.data?.code;
+
+    // Sesi dicabut (idle > 5 menit, login di perangkat lain, atau logout saat
+    // redeploy) -> jangan buang waktu refresh (pasti gagal), langsung logout.
+    if (status === 401 && code === 'SESSION_REVOKED') {
+      try { localStorage.removeItem(ABSENSI_STORAGE_KEY); } catch {}
+      delete absensiApi.defaults.headers.common['Authorization'];
+      if (window.location.pathname.startsWith('/absensi')) {
+        const isLoginPage = window.location.pathname === '/absensi/login';
+        if (!isLoginPage) window.location.href = '/absensi/login';
+      }
+      return Promise.reject(error);
+    }
 
     if (status === 401 && !original._retry && !isAuthEndpoint) {
       original._retry = true;

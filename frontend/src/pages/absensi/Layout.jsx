@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboardIcon, UsersIcon, ClipboardListIcon,
@@ -55,6 +55,53 @@ export default function AbsensiLayout({ children }) {
       navigate('/absensi/login', { replace: true });
     }
   };
+
+  // Auto-logout setelah 5 menit tanpa aktivitas (selaras sesi server).
+  // Halaman Scan/Saya/FormFill tanpa sidebar ikut dijaga oleh AbsensiIdleGuard
+  // di App.jsx — blok ini menjaga area staff (dengan sidebar).
+  const idleTimer = useRef(null);
+  useEffect(() => {
+    const doIdleLogout = async () => {
+      try { await logout(); } catch { /* abaikan */ }
+      navigate('/absensi/login', { replace: true });
+    };
+    const reset = () => {
+      if (idleTimer.current) clearTimeout(idleTimer.current);
+      idleTimer.current = setTimeout(doIdleLogout, 5 * 60 * 1000);
+    };
+    const events = ['mousemove', 'mousedown', 'keydown', 'scroll', 'touchstart', 'click'];
+    events.forEach((ev) => window.addEventListener(ev, reset, { passive: true }));
+    reset();
+    return () => {
+      if (idleTimer.current) clearTimeout(idleTimer.current);
+      events.forEach((ev) => window.removeEventListener(ev, reset));
+    };
+  }, [logout, navigate]);
+
+  // Logout otomatis saat deploy baru terdeteksi (bundle index.html berubah).
+  // Cek tiap 60 detik: bila URL bundle JS berbeda -> sesi lama tidak valid.
+  useEffect(() => {
+    let stop = false;
+    const check = async () => {
+      try {
+        const res = await fetch('/absensi/login', { cache: 'no-store' });
+        if (stop) return;
+        // Sederhana & andal: bila server deploy ulang, Vercel mengubah
+        // isi index.html (hash bundle). Kita simpan snapshot pertama.
+        const text = await res.text();
+        const m = text.match(/\/assets\/index-[A-Za-z0-9_-]+\.js/);
+        const cur = m ? m[0] : text.slice(0, 200);
+        const prev = window.__pkagAbsensiHtmlHash;
+        if (!prev) { window.__pkagAbsensiHtmlHash = cur; return; }
+        if (prev !== cur) {
+          try { await logout(); } catch { /* abaikan */ }
+          navigate('/absensi/login', { replace: true });
+        }
+      } catch { /* offline -> abaikan */ }
+    };
+    const t = setInterval(check, 60 * 1000);
+    return () => { stop = true; clearInterval(t); };
+  }, [logout, navigate]);
 
   const isActive = (path) => {
     if (path === '/absensi') return location.pathname === '/absensi';
