@@ -28,7 +28,7 @@ const operators = [
  * spasi/baris baru, misalnya isi <option> di dalam <select>.
  * Baris baru diganti pemisah " · " agar tetap terbaca.
  */
-const oneLine = (v) => String(v ?? '').replace(/[ \t]*\r?\n[ \t]*/g, ' · ');
+const oneLine = (v) => String(v ?? '').trim().replace(/(?:[ \t]*\r?\n[ \t]*)+/g, ' · ');
 
 /**
  * Normalisasi nilai tanggal DB untuk input <input type="datetime-local">.

@@ -519,7 +519,7 @@ export function uploadFormFile({ slug, field, file, respondentName, onProgress }
 
 // Teks yang ditampilkan di elemen yangcollapse spasi (mis. isi <option> di
 // dalam <select>) diringkas ke satu baris; baris baru diganti " · ".
-const oneLine = (v) => String(v ?? '').replace(/[ \t]*\r?\n[ \t]*/g, ' · ');
+const oneLine = (v) => String(v ?? '').trim().replace(/(?:[ \t]*\r?\n[ \t]*)+/g, ' · ');
 
 function FieldRenderer({ field, value, onChange, onCheckbox, t, uploadingProgress, pendingFile, onPickFile, onRemoveFile, compressInfo, videoProgress }) {
   const label = t(field.label_id, field.label_en) + (field.is_required ? ' *' : '');
