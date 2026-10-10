@@ -1,22 +1,24 @@
 import { useState, useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
-  LayoutDashboardIcon, UsersIcon, MapPinIcon, ClipboardListIcon,
+  LayoutDashboardIcon, UsersIcon, ClipboardListIcon,
   BarChartIcon, ShieldIcon, QrCodeIcon, LogOutIcon, MenuIcon, XIcon, ScanLineIcon,
   FileTextIcon, UtensilsIcon,
 } from '../../components/icons';
 import { useAbsensiAuthStore } from '../../hooks/useAbsensiAuth';
 import { wibNowTime } from '../../utils/wib';
 
-// Menu modul absensi (terpisah dari menu /admin aplikasi event)
+// Menu modul absensi — hanya fitur operasional yang dipakai:
+// Dashboard, Anggota, Form Absensi, Konsumsi (+barcode), Laporan Absensi,
+// Laporan Konsumsi, Pengguna (UAM). Barcode Absensi & Kehadiran (basis titik
+// scan absensi_points) tidak dipakai — kehadiran via Form Absensi.
 const menuItems = [
   { path: '/absensi', icon: LayoutDashboardIcon, label: 'Dashboard', roles: ['admin', 'koordinator'] },
   { path: '/absensi/members', icon: UsersIcon, label: 'Anggota', roles: ['admin', 'koordinator'] },
   { path: '/absensi/attendance-forms', icon: FileTextIcon, label: 'Form Absensi', roles: ['admin', 'koordinator'] },
-  { path: '/absensi/points', icon: MapPinIcon, label: 'Barcode Absensi', roles: ['admin', 'koordinator'] },
-  { path: '/absensi/attendance', icon: ClipboardListIcon, label: 'Kehadiran', roles: ['admin', 'koordinator'] },
   { path: '/absensi/consumption', icon: UtensilsIcon, label: 'Konsumsi', roles: ['admin', 'koordinator'] },
-  { path: '/absensi/reports', icon: BarChartIcon, label: 'Laporan', roles: ['admin', 'koordinator'] },
+  { path: '/absensi/reports', icon: BarChartIcon, label: 'Laporan Absensi', roles: ['admin', 'koordinator'] },
+  { path: '/absensi/reports-consumption', icon: ClipboardListIcon, label: 'Laporan Konsumsi', roles: ['admin', 'koordinator'] },
   { path: '/absensi/users', icon: ShieldIcon, label: 'Pengguna', roles: ['admin'] },
 ];
 

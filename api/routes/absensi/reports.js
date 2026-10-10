@@ -4,6 +4,7 @@
  *  - Berapa orang yang absen per barcode/titik absensi
  *  - Siapa yang sudah hadir dan siapa yang belum
  *  - Export CSV (semua waktu berlabel WIB)
+ * Plus Laporan Konsumsi (/consumption/*) — rekap pengambilan konsumsi.
  */
 
 import express from 'express';
@@ -308,6 +309,99 @@ router.get('/export', authenticateAbsensi, requireAbsensiKoordinator, async (req
   } catch (err) {
     console.error('[ABSENSI] export error:', err);
     res.status(500).json({ success: false, message: 'Gagal membuat file export' });
+  }
+});
+
+// GET /api/absensi/reports/consumption/overview — rekap pengambilan konsumsi (staff)
+// Query: ?point_id= (opsional filter satu titik)
+router.get('/consumption/overview', authenticateAbsensi, requireAbsensiKoordinator, async (req, res) => {
+  try {
+    const pointId = req.query.point_id ? parseInt(req.query.point_id, 10) : null;
+
+    const points = pointId
+      ? await absensiDb.prepare('SELECT * FROM absensi_consumption_points WHERE id = ?').all(pointId)
+      : await absensiDb.prepare('SELECT * FROM absensi_consumption_points ORDER BY is_active DESC, id DESC').all();
+
+    const rows = [];
+    for (const p of points) {
+      const taken = await absensiDb.prepare('SELECT COUNT(*) AS n FROM absensi_consumption_logs WHERE point_id = ?').get(p.id);
+      const last = await absensiDb.prepare('SELECT MAX(scanned_at) AS t FROM absensi_consumption_logs WHERE point_id = ?').get(p.id);
+      rows.push({
+        id: p.id,
+        code: p.code,
+        name: p.name,
+        description: p.description,
+        is_active: Number(p.is_active) ? 1 : 0,
+        taken_count: Number(taken?.n || 0),
+        last_taken: last?.t || null,
+      });
+    }
+
+    const totalTaken = rows.reduce((a, r) => a + r.taken_count, 0);
+    res.json({
+      success: true,
+      data: { points: rows, total_points: rows.length, total_taken: totalTaken },
+      server_time: wibStamp(),
+    });
+  } catch (err) {
+    console.error('[ABSENSI] consumption overview error:', err);
+    res.status(500).json({ success: false, message: 'Gagal memuat laporan konsumsi' });
+  }
+});
+
+// GET /api/absensi/reports/consumption/export — unduh CSV rekap konsumsi (staff)
+// Query: ?point_id= (opsional)
+router.get('/consumption/export', authenticateAbsensi, requireAbsensiKoordinator, async (req, res) => {
+  try {
+    const pointId = req.query.point_id ? parseInt(req.query.point_id, 10) : null;
+    const rows = pointId
+      ? await absensiDb.prepare(`
+          SELECT l.scanned_at, l.scan_date, l.method, l.attendance_status,
+                 p.code AS point_code, p.name AS point_name,
+                 u.full_name, u.username, u.division, u.company, u.member_type
+          FROM absensi_consumption_logs l
+          JOIN absensi_consumption_points p ON p.id = l.point_id
+          JOIN absensi_users u ON u.id = l.user_id
+          WHERE l.point_id = ?
+          ORDER BY l.scanned_at ASC
+        `).all(pointId)
+      : await absensiDb.prepare(`
+          SELECT l.scanned_at, l.scan_date, l.method, l.attendance_status,
+                 p.code AS point_code, p.name AS point_name,
+                 u.full_name, u.username, u.division, u.company, u.member_type
+          FROM absensi_consumption_logs l
+          JOIN absensi_consumption_points p ON p.id = l.point_id
+          JOIN absensi_users u ON u.id = l.user_id
+          ORDER BY l.scanned_at ASC
+        `).all();
+
+    const lines = [
+      csvRow(['LAPORAN KONSUMSI']),
+      csvRow(['Zona waktu', 'WIB (GMT+7)']),
+      csvRow(['Filter titik', pointId ? `ID ${pointId}` : 'Semua titik']),
+      '',
+      csvRow([
+        'Tanggal (WIB)', 'Jam (WIB)', 'Nama', 'Username', 'Jenis Anggota', 'Divisi',
+        'Perusahaan', 'Kode Barcode', 'Titik Konsumsi', 'Metode', 'Status Absensi',
+      ]),
+      ...rows.map((r) => csvRow([
+        r.scan_date || (r.scanned_at ? String(r.scanned_at).slice(0, 10) : '-'),
+        r.scanned_at ? String(r.scanned_at).slice(11, 19) : '-',
+        r.full_name,
+        r.username,
+        r.member_type || '-',
+        r.division || '-',
+        r.company || '-',
+        r.point_code,
+        r.point_name,
+        r.method === 'manual' ? 'Manual' : 'Scan',
+        r.attendance_status === 'hadir' ? 'Hadir' : r.attendance_status === 'tidak_hadir' ? 'Tidak Hadir' : '-',
+      ])),
+    ];
+    return sendCsv(res, `laporan-konsumsi-${pointId ? `titik-${pointId}` : 'semua'}.csv`, lines);
+  } catch (err) {
+    console.error('[ABSENSI] consumption export error:', err);
+    res.status(500).json({ success: false, message: 'Gagal membuat file export konsumsi' });
   }
 });
 

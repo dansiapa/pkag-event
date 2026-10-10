@@ -32,15 +32,18 @@ import FormResponses from './pages/admin/FormResponses';
 import Scanner from './pages/officer/Scanner';
 
 // Absensi pages (modul terpisah — auth & layout sendiri)
+// Hanya fitur operasional: Dashboard, Scan, Absensi Saya, Anggota,
+// Form Absensi (+isi form), Konsumsi (+barcode), Laporan Absensi,
+// Laporan Konsumsi, Pengguna (UAM). Barcode Absensi & Kehadiran
+// (basis absensi_points) tidak dipakai — dirute ulang ke Laporan Absensi.
 import AbsensiLogin from './pages/absensi/Login';
 import AbsensiLayout from './pages/absensi/Layout';
 import AbsensiDashboard from './pages/absensi/Dashboard';
 import AbsensiScan from './pages/absensi/Scan';
 import AbsensiMyAttendance from './pages/absensi/MyAttendance';
 import AbsensiMembers from './pages/absensi/Members';
-import AbsensiPoints from './pages/absensi/Points';
-import AbsensiAttendance from './pages/absensi/Attendance';
 import AbsensiReports from './pages/absensi/Reports';
+import AbsensiConsumptionReport from './pages/absensi/ConsumptionReport';
 import AbsensiUsers from './pages/absensi/Users';
 import AbsensiAttendanceForms from './pages/absensi/AttendanceForms';
 import AbsensiConsumption from './pages/absensi/Consumption';
@@ -120,11 +123,16 @@ export default function App() {
         <Route path="/absensi" element={<AbsensiStaff><AbsensiDashboard /></AbsensiStaff>} />
         <Route path="/absensi/members" element={<AbsensiStaff><AbsensiMembers /></AbsensiStaff>} />
         <Route path="/absensi/attendance-forms" element={<AbsensiStaff><AbsensiAttendanceForms /></AbsensiStaff>} />
-        <Route path="/absensi/points" element={<AbsensiStaff><AbsensiPoints /></AbsensiStaff>} />
-        <Route path="/absensi/attendance" element={<AbsensiStaff><AbsensiAttendance /></AbsensiStaff>} />
         <Route path="/absensi/consumption" element={<AbsensiStaff><AbsensiConsumption /></AbsensiStaff>} />
         <Route path="/absensi/reports" element={<AbsensiStaff><AbsensiReports /></AbsensiStaff>} />
+        <Route path="/absensi/reports-consumption" element={<AbsensiStaff><AbsensiConsumptionReport /></AbsensiStaff>} />
         <Route path="/absensi/users" element={<AbsensiProtected roles={['admin']}><AbsensiLayout><AbsensiUsers /></AbsensiLayout></AbsensiProtected>} />
+
+        {/* Rute lama yang sudah tidak dipakai — arahkan ke penggantinya agar
+            bookmark/link lama tidak 404: Barcode Absensi & Kehadiran (basis
+            titik scan) diganti alur Form Absensi + Laporan Absensi. */}
+        <Route path="/absensi/points" element={<Navigate to="/absensi/reports" replace />} />
+        <Route path="/absensi/attendance" element={<Navigate to="/absensi/reports" replace />} />
 
         {/* Anggota mengisi form absensi (link yang dibagikan admin) */}
         <Route path="/absensi/form/:id" element={<AbsensiProtected><AbsensiFormFill /></AbsensiProtected>} />

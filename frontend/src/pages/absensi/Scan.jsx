@@ -49,8 +49,8 @@ export default function AbsensiScan() {
 
   const fetchToday = async () => {
     try {
-      const res = await absensiApi.get('/attendance/me');
-      if (res.data?.success) setTodayCount(res.data.data?.attended || 0);
+      const res = await absensiApi.get('/attendance-forms/active');
+      if (res.data?.success) setTodayCount((res.data.data || []).length);
     } catch { /* bukan hal kritis */ }
   };
 
@@ -76,15 +76,17 @@ export default function AbsensiScan() {
     setResult(null);
 
     try {
-      const res = await absensiApi.post('/attendance/scan', { point_code: code });
+      // Scanner kini untuk barcode KONSUMSI (menu Barcode Absensi lama dihapus —
+      // kehadiran dicatat via Form Absensi, scanner mencatat pengambilan konsumsi).
+      const res = await absensiApi.post('/consumption/scan', { point_code: code });
       setResult({ type: 'success', data: res.data.data, message: res.data.message });
-      toast.success(res.data.message || 'Absensi berhasil');
+      toast.success(res.data.message || 'Konsumsi tercatat');
       fetchToday();
     } catch (err) {
       const d = err.response?.data;
-      if (d?.status === 'already_scanned') {
+      if (d?.status === 'already_taken' || d?.status === 'already_scanned') {
         setResult({ type: 'warning', data: d.data, message: d.message });
-        toast.error(d.message || 'Sudah absen');
+        toast.error(d.message || 'Sudah tercatat');
       } else {
         setResult({ type: 'error', data: d?.data, message: d?.message || 'Absensi gagal' });
         toast.error(d?.message || 'Absensi gagal');
@@ -173,8 +175,8 @@ export default function AbsensiScan() {
           <div className="w-20 h-20 bg-gray-100 rounded-full flex items-center justify-center mx-auto mb-4">
             <ScanLineIcon className="w-10 h-10 text-gray-400" />
           </div>
-          <p className="text-sm text-gray-600 mb-1">Arahkan kamera ke barcode di lokasi</p>
-          <p className="text-xs text-gray-400 mb-4">Absensi tercatat otomatis setelah berhasil dipindai</p>
+          <p className="text-sm text-gray-600 mb-1">Arahkan kamera ke barcode konsumsi</p>
+          <p className="text-xs text-gray-400 mb-4">Pengambilan tercatat otomatis (khusus yang konfirmasi Hadir di form absensi)</p>
           <Button onClick={startScanner} loading={processing} className="w-full">
             <CameraIcon className="w-4 h-4 mr-2" />Buka Kamera &amp; Scan
           </Button>
@@ -202,7 +204,7 @@ export default function AbsensiScan() {
       {processing && (
         <div className="mt-3 flex items-center justify-center gap-2 text-sm text-gray-600">
           <Loading size="sm" />
-          <span>Mencatat absensi...</span>
+          <span>Mencatat pengambilan...</span>
         </div>
       )}
     </Card>
@@ -217,12 +219,12 @@ export default function AbsensiScan() {
       <form onSubmit={handleManualSubmit} className="flex gap-2">
         <Input
           type="text"
-          placeholder="mis. ABS-T-7K3P9XAB"
+          placeholder="mis. KNS-XXXXXX"
           value={manualCode}
           onChange={(e) => setManualCode(e.target.value.toUpperCase())}
           className="flex-1"
         />
-        <Button type="submit" loading={processing}>Absen</Button>
+        <Button type="submit" loading={processing}>Ambil</Button>
       </form>
       <button
         type="button"
@@ -238,9 +240,9 @@ export default function AbsensiScan() {
     <div className="max-w-lg mx-auto">
       {/* Header */}
       <div className="text-center mb-5">
-        <h1 className="text-xl font-bold text-gray-900">Scan Absensi</h1>
+        <h1 className="text-xl font-bold text-gray-900">Scan Konsumsi</h1>
         <p className="text-sm text-gray-500 mt-1">
-          {user?.full_name ? `Halo, ${user.full_name}` : 'Pindai barcode di lokasi absensi'}
+          {user?.full_name ? `Halo, ${user.full_name}` : 'Pindai barcode konsumsi untuk mencatat pengambilan'}
         </p>
         <div className="mt-3 inline-flex items-center gap-2 px-4 py-2 bg-[#002B5C] rounded-full">
           <ClockIcon className="w-4 h-4 text-white" />
@@ -276,7 +278,7 @@ export default function AbsensiScan() {
           </div>
           <div>
             <p className="text-2xl font-bold text-gray-900">{todayCount}</p>
-            <p className="text-xs text-gray-500">Titik absensi yang Anda ikuti</p>
+            <p className="text-xs text-gray-500">Form absensi yang sedang dibuka</p>
           </div>
         </div>
       </Card>
@@ -297,8 +299,8 @@ export default function AbsensiScan() {
                 result.type === 'success' ? 'text-green-800'
                   : result.type === 'warning' ? 'text-yellow-800' : 'text-red-800'
               }`}>
-                {result.type === 'success' ? 'ABSENSI BERHASIL'
-                  : result.type === 'warning' ? 'SUDAH ABSEN' : 'GAGAL'}
+                {result.type === 'success' ? 'PENGAMBILAN BERHASIL'
+                  : result.type === 'warning' ? 'SUDAH TERCATAT' : 'GAGAL'}
               </p>
               {result.data?.full_name && (
                 <p className="text-base font-semibold text-gray-900 mt-1">{result.data.full_name}</p>
@@ -306,9 +308,11 @@ export default function AbsensiScan() {
               {result.data?.division && <p className="text-sm text-gray-600">{result.data.division}</p>}
               {result.data?.point_name && (
                 <p className="text-sm text-gray-700 mt-2">
-                  Titik: <strong>{result.data.point_name}</strong>
-                  {result.data.point_location ? ` · ${result.data.point_location}` : ''}
+                  Konsumsi: <strong>{result.data.point_name}</strong>
                 </p>
+              )}
+              {result.data?.form_title && (
+                <p className="text-xs text-gray-500 mt-1">Form: {result.data.form_title}</p>
               )}
               <p className="text-sm text-gray-700 mt-1">
                 Waktu:{' '}
