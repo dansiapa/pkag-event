@@ -1,0 +1,396 @@
+/**
+ * Konsumsi (modul ABSENSI) — /api/absensi/consumption/*
+ *
+ * Alur:
+ *  - Admin membuat SATU titik konsumsi (barcode unik) yang ditempel di lokasi.
+ *  - Anggota (login) memindai barcode itu. Sistem MENGECEK status kehadiran
+ *    pada form absensi: yang konfirmasi 'hadir' boleh mengambil (tercatat),
+ *    yang 'tidak_hadir' / belum isi -> ditolak.
+ *  - Admin bisa OVERRIDE manual (tandai tangan) untuk kasus khusus.
+ *
+ * Catatan: pengecekan "hadir" memakai form absensi AKTIF terbaru (jendela buka).
+ * Bila tidak ada form absensi yang relevan, pengambilan tetap diizinkan agar
+ * operasional tidak terhenti (kecuali admin menuntut kehadiran).
+ *
+ * Modul terisolasi: hanya tabel absensi_*.
+ */
+
+import express from 'express';
+import absensiDb, { generateConsumptionCode } from '../../database/absensiDb.js';
+import {
+  authenticateAbsensi,
+  requireAbsensiKoordinator,
+  requireAbsensiAdmin,
+} from '../../middleware/absensiAuth.js';
+import { wibStamp, wibPayload } from '../../utils/wib.js';
+import { generateQRDataURL } from '../../utils/qr.js';
+
+const router = express.Router();
+
+const clean = (v, max = 500) =>
+  v === null || v === undefined ? null : String(v).trim().slice(0, max) || null;
+
+const normalizeCode = (v) => String(v || '').trim().toUpperCase().slice(0, 64);
+
+function decoratePoint(row, extra = {}) {
+  if (!row) return row;
+  return {
+    ...row,
+    is_active: Number(row.is_active) ? 1 : 0,
+    created_at_wib: row.created_at ? wibPayload(row.created_at) : null,
+    ...extra,
+  };
+}
+
+/** Jumlah pengambilan untuk satu titik konsumsi. */
+async function pointTakenCount(pointId) {
+  const row = await absensiDb.prepare('SELECT COUNT(*) AS n FROM absensi_consumption_logs WHERE point_id = ?').get(pointId);
+  return Number(row?.n || 0);
+}
+
+/**
+ * Tentukan status kehadiran anggota pada form absensi yang relevan.
+ * Prioritas: form AKTIF terbaru yang sudah diisi user. Return:
+ *   { status: 'hadir' | 'tidak_hadir' | 'none', form_id, form_title }
+ */
+async function resolveAttendance(userId) {
+  const row = await absensiDb.prepare(`
+    SELECT f.id AS form_id, f.title AS form_title, fr.attendance_status
+    FROM absensi_form_responses fr
+    JOIN absensi_attendance_forms f ON f.id = fr.form_id
+    WHERE fr.user_id = ?
+    ORDER BY f.id DESC
+    LIMIT 1
+  `).get(userId);
+  if (!row) return { status: 'none', form_id: null, form_title: null };
+  return { status: row.attendance_status, form_id: row.form_id, form_title: row.form_title };
+}
+
+// GET /api/absensi/consumption/points — daftar titik konsumsi + jumlah pengambilan (staff)
+router.get('/points', authenticateAbsensi, requireAbsensiKoordinator, async (req, res) => {
+  try {
+    const rows = await absensiDb.prepare('SELECT * FROM absensi_consumption_points ORDER BY is_active DESC, id DESC').all();
+    const out = [];
+    for (const r of rows) out.push(decoratePoint(r, { taken_count: await pointTakenCount(r.id) }));
+    res.json({ success: true, data: out, server_time: wibStamp() });
+  } catch (err) {
+    console.error('[ABSENSI] consumption points list error:', err);
+    res.status(500).json({ success: false, message: 'Gagal memuat titik konsumsi' });
+  }
+});
+
+// GET /api/absensi/consumption/points/:id — detail titik konsumsi (staff)
+router.get('/points/:id', authenticateAbsensi, requireAbsensiKoordinator, async (req, res) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    const row = await absensiDb.prepare('SELECT * FROM absensi_consumption_points WHERE id = ?').get(id);
+    if (!row) return res.status(404).json({ success: false, message: 'Titik konsumsi tidak ditemukan' });
+    res.json({ success: true, data: decoratePoint(row, { taken_count: await pointTakenCount(id) }) });
+  } catch (err) {
+    console.error('[ABSENSI] consumption point detail error:', err);
+    res.status(500).json({ success: false, message: 'Gagal memuat titik konsumsi' });
+  }
+});
+
+// GET /api/absensi/consumption/points/:id/qr — barcode konsumsi (PNG data URL) untuk dicetak (staff)
+router.get('/points/:id/qr', authenticateAbsensi, requireAbsensiKoordinator, async (req, res) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    const row = await absensiDb.prepare('SELECT * FROM absensi_consumption_points WHERE id = ?').get(id);
+    if (!row) return res.status(404).json({ success: false, message: 'Titik konsumsi tidak ditemukan' });
+    const dataUrl = await generateQRDataURL(row.code);
+    res.json({
+      success: true,
+      data: { point: decoratePoint(row), code: row.code, qr_image: dataUrl, hint: 'Cetak & tempel barcode ini di lokasi pengambilan konsumsi' },
+    });
+  } catch (err) {
+    console.error('[ABSENSI] consumption qr error:', err);
+    res.status(500).json({ success: false, message: 'Gagal membuat barcode konsumsi' });
+  }
+});
+
+// POST /api/absensi/consumption/points — buat titik konsumsi (staff)
+router.post('/points', authenticateAbsensi, requireAbsensiKoordinator, async (req, res) => {
+  try {
+    const name = clean(req.body?.name, 150);
+    if (!name) return res.status(400).json({ success: false, message: 'Nama titik konsumsi wajib diisi' });
+    const description = clean(req.body?.description, 500);
+    const is_active = req.body?.is_active === false ? 0 : 1;
+
+    let code = generateConsumptionCode();
+    for (let i = 0; i < 20; i++) {
+      const dup = await absensiDb.prepare('SELECT id FROM absensi_consumption_points WHERE code = ?').get(code);
+      if (!dup) break;
+      code = generateConsumptionCode();
+    }
+
+    const now = wibStamp();
+    const result = await absensiDb.prepare(`
+      INSERT INTO absensi_consumption_points (code, name, description, is_active, created_by, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+    `).run(code, name, description, is_active, req.absensiUser.id, now.datetime, now.datetime);
+
+    const created = await absensiDb.prepare('SELECT * FROM absensi_consumption_points WHERE id = ?').get(result.lastInsertRowid);
+    res.status(201).json({ success: true, message: 'Titik konsumsi dibuat', data: decoratePoint(created) });
+  } catch (err) {
+    console.error('[ABSENSI] consumption point create error:', err);
+    res.status(500).json({ success: false, message: 'Gagal membuat titik konsumsi' });
+  }
+});
+
+// PUT /api/absensi/consumption/points/:id — ubah titik konsumsi (staff)
+router.put('/points/:id', authenticateAbsensi, requireAbsensiKoordinator, async (req, res) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    const existing = await absensiDb.prepare('SELECT * FROM absensi_consumption_points WHERE id = ?').get(id);
+    if (!existing) return res.status(404).json({ success: false, message: 'Titik konsumsi tidak ditemukan' });
+    const name = clean(req.body?.name ?? existing.name, 150);
+    const description = req.body?.description === undefined ? existing.description : clean(req.body?.description, 500);
+    const is_active = req.body?.is_active === undefined ? existing.is_active : (req.body?.is_active ? 1 : 0);
+    const now = wibStamp();
+    await absensiDb.prepare('UPDATE absensi_consumption_points SET name = ?, description = ?, is_active = ?, updated_at = ? WHERE id = ?')
+      .run(name, description, is_active, now.datetime, id);
+    const updated = await absensiDb.prepare('SELECT * FROM absensi_consumption_points WHERE id = ?').get(id);
+    res.json({ success: true, message: 'Titik konsumsi diperbarui', data: decoratePoint(updated) });
+  } catch (err) {
+    console.error('[ABSENSI] consumption point update error:', err);
+    res.status(500).json({ success: false, message: 'Gagal memperbarui titik konsumsi' });
+  }
+});
+
+// POST /api/absensi/consumption/points/:id/toggle — buka/tutup titik konsumsi (staff)
+router.post('/points/:id/toggle', authenticateAbsensi, requireAbsensiKoordinator, async (req, res) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    const existing = await absensiDb.prepare('SELECT * FROM absensi_consumption_points WHERE id = ?').get(id);
+    if (!existing) return res.status(404).json({ success: false, message: 'Titik konsumsi tidak ditemukan' });
+    const next = Number(existing.is_active) ? 0 : 1;
+    await absensiDb.prepare('UPDATE absensi_consumption_points SET is_active = ?, updated_at = ? WHERE id = ?').run(next, wibStamp().datetime, id);
+    res.json({ success: true, message: next ? 'Titik konsumsi dibuka' : 'Titik konsumsi ditutup', data: { id, is_active: next } });
+  } catch (err) {
+    console.error('[ABSENSI] consumption point toggle error:', err);
+    res.status(500).json({ success: false, message: 'Gagal mengubah status titik konsumsi' });
+  }
+});
+
+// POST /api/absensi/consumption/points/:id/regenerate-code — ganti barcode konsumsi (admin)
+router.post('/points/:id/regenerate-code', authenticateAbsensi, requireAbsensiAdmin, async (req, res) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    const existing = await absensiDb.prepare('SELECT * FROM absensi_consumption_points WHERE id = ?').get(id);
+    if (!existing) return res.status(404).json({ success: false, message: 'Titik konsumsi tidak ditemukan' });
+    let code = generateConsumptionCode();
+    for (let i = 0; i < 20; i++) {
+      const dup = await absensiDb.prepare('SELECT id FROM absensi_consumption_points WHERE code = ? AND id <> ?').get(code, id);
+      if (!dup) break;
+      code = generateConsumptionCode();
+    }
+    await absensiDb.prepare('UPDATE absensi_consumption_points SET code = ?, updated_at = ? WHERE id = ?').run(code, wibStamp().datetime, id);
+    res.json({ success: true, message: 'Barcode konsumsi diperbarui — cetak ulang barcode baru', data: { id, code } });
+  } catch (err) {
+    console.error('[ABSENSI] consumption regenerate error:', err);
+    res.status(500).json({ success: false, message: 'Gagal membuat barcode konsumsi baru' });
+  }
+});
+
+// DELETE /api/absensi/consumption/points/:id — hapus titik + riwayat pengambilannya (admin)
+router.delete('/points/:id', authenticateAbsensi, requireAbsensiAdmin, async (req, res) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    const existing = await absensiDb.prepare('SELECT id FROM absensi_consumption_points WHERE id = ?').get(id);
+    if (!existing) return res.status(404).json({ success: false, message: 'Titik konsumsi tidak ditemukan' });
+    await absensiDb.batch([
+      { sql: 'DELETE FROM absensi_consumption_logs WHERE point_id = ?', args: [id] },
+      { sql: 'DELETE FROM absensi_consumption_points WHERE id = ?', args: [id] },
+    ]);
+    res.json({ success: true, message: 'Titik konsumsi dan riwayatnya dihapus' });
+  } catch (err) {
+    console.error('[ABSENSI] consumption point delete error:', err);
+    res.status(500).json({ success: false, message: 'Gagal menghapus titik konsumsi' });
+  }
+});
+
+/**
+ * POST /api/absensi/consumption/scan
+ * Body: { point_code }
+ * Anggota (login) memindai barcode titik konsumsi. Sistem cek status kehadiran
+ * pada form absensi: 'hadir' -> boleh ambil (tercatat); selain itu -> ditolak.
+ * Satu anggota hanya boleh mengambil SEKALI per titik konsumsi.
+ */
+router.post('/scan', authenticateAbsensi, async (req, res) => {
+  try {
+    const code = normalizeCode(req.body?.point_code || req.body?.code);
+    if (!code) {
+      return res.status(400).json({ success: false, message: 'Kode barcode tidak terbaca. Coba pindai ulang' });
+    }
+
+    const point = await absensiDb.prepare('SELECT * FROM absensi_consumption_points WHERE code = ?').get(code);
+    if (!point) {
+      return res.status(404).json({ success: false, status: 'point_not_found', message: 'Barcode konsumsi tidak dikenal' });
+    }
+    if (!Number(point.is_active)) {
+      return res.status(400).json({ success: false, status: 'point_closed', message: `Pengambilan di "${point.name}" sedang ditutup` });
+    }
+
+    const user = await absensiDb.prepare('SELECT * FROM absensi_users WHERE id = ?').get(req.absensiUser.id);
+    if (!user) return res.status(404).json({ success: false, status: 'user_not_found', message: 'Akun tidak ditemukan' });
+    if (!Number(user.is_active)) {
+      return res.status(403).json({ success: false, status: 'user_inactive', message: 'Akun Anda dinonaktifkan' });
+    }
+
+    // Cegah dobel ambil di titik yang sama
+    const already = await absensiDb.prepare('SELECT id FROM absensi_consumption_logs WHERE point_id = ? AND user_id = ?')
+      .get(point.id, user.id);
+    if (already) {
+      return res.status(400).json({
+        success: false,
+        status: 'already_taken',
+        message: `Kamu sudah mengambil konsumsi di "${point.name}"`,
+      });
+    }
+
+    // Cek kehadiran pada form absensi terbaru
+    const att = await resolveAttendance(user.id);
+    if (att.status !== 'hadir') {
+      return res.status(403).json({
+        success: false,
+        status: 'not_attending',
+        attendance_status: att.status,
+        message: att.status === 'tidak_hadir'
+          ? 'Kamu terkonfirmasi TIDAK HADIR, sehingga tidak bisa mengambil konsumsi.'
+          : 'Kamu belum mengisi form absensi (konfirmasi kehadiran). Hubungi panitia/admin.',
+      });
+    }
+
+    const now = wibStamp(new Date());
+    await absensiDb.prepare(`
+      INSERT INTO absensi_consumption_logs
+        (point_id, user_id, method, attendance_status, recorded_by, scanned_at, scan_date, scanned_at_display, note, created_at)
+      VALUES (?, ?, 'scan', ?, ?, ?, ?, ?, ?, ?)
+    `).run(point.id, user.id, att.status, req.absensiUser.id, now.datetime, now.date, now.display, null, now.datetime);
+
+    res.json({
+      success: true,
+      status: 'success',
+      message: `Konsumsi berhasil diambil di "${point.name}"`,
+      data: {
+        full_name: user.full_name,
+        username: user.username,
+        member_type: user.member_type,
+        point_name: point.name,
+        attendance_status: att.status,
+        form_title: att.form_title,
+        scanned_at: now.datetime,
+        scan_time: now.timeShort,
+        scanned_at_display: now.display,
+        tz_label: now.label,
+        wib: wibPayload(now.datetime),
+      },
+      server_time: now,
+    });
+  } catch (err) {
+    console.error('[ABSENSI] consumption scan error:', err);
+    res.status(500).json({ success: false, message: 'Gagal mencatat pengambilan konsumsi' });
+  }
+});
+
+/**
+ * POST /api/absensi/consumption/manual — admin OVERRIDE: tandai tangan pengambilan
+ * untuk seorang anggota (mis. yang tidak sempat scan / tidak hadir tapi boleh ambil).
+ * Body: { point_id, user_id, note }
+ */
+router.post('/manual', authenticateAbsensi, requireAbsensiKoordinator, async (req, res) => {
+  try {
+    const pointId = parseInt(req.body?.point_id, 10);
+    const userId = parseInt(req.body?.user_id, 10);
+    const note = clean(req.body?.note, 500);
+    if (!pointId || !userId) {
+      return res.status(400).json({ success: false, message: 'point_id dan user_id wajib diisi' });
+    }
+
+    const point = await absensiDb.prepare('SELECT * FROM absensi_consumption_points WHERE id = ?').get(pointId);
+    if (!point) return res.status(404).json({ success: false, message: 'Titik konsumsi tidak ditemukan' });
+    const user = await absensiDb.prepare('SELECT id, full_name FROM absensi_users WHERE id = ?').get(userId);
+    if (!user) return res.status(404).json({ success: false, message: 'Anggota tidak ditemukan' });
+
+    const already = await absensiDb.prepare('SELECT id FROM absensi_consumption_logs WHERE point_id = ? AND user_id = ?')
+      .get(pointId, userId);
+    if (already) {
+      return res.status(400).json({ success: false, status: 'already_taken', message: 'Anggota sudah tercatat mengambil konsumsi di titik ini' });
+    }
+
+    const att = await resolveAttendance(userId);
+    const now = wibStamp(new Date());
+    await absensiDb.prepare(`
+      INSERT INTO absensi_consumption_logs
+        (point_id, user_id, method, attendance_status, recorded_by, scanned_at, scan_date, scanned_at_display, note, created_at)
+      VALUES (?, ?, 'manual', ?, ?, ?, ?, ?, ?, ?)
+    `).run(pointId, userId, att.status, req.absensiUser.id, now.datetime, now.date, now.display, note, now.datetime);
+
+    res.status(201).json({
+      success: true,
+      message: `Pengambilan untuk ${user.full_name} dicatat manual di "${point.name}"`,
+      data: { point_id: pointId, user_id: userId, method: 'manual', attendance_status: att.status, scanned_at: now.datetime },
+    });
+  } catch (err) {
+    console.error('[ABSENSI] consumption manual error:', err);
+    res.status(500).json({ success: false, message: 'Gagal mencatat pengambilan manual' });
+  }
+});
+
+/**
+ * GET /api/absensi/consumption/logs?point_id=
+ * Daftar pengambilan (staff). Bisa difilter per titik konsumsi.
+ */
+router.get('/logs', authenticateAbsensi, requireAbsensiKoordinator, async (req, res) => {
+  try {
+    const pointId = req.query.point_id ? parseInt(req.query.point_id, 10) : null;
+    const rows = pointId
+      ? await absensiDb.prepare(`
+          SELECT l.*, p.name AS point_name, p.code AS point_code,
+                 u.full_name, u.username, u.division, u.company, u.member_type
+          FROM absensi_consumption_logs l
+          JOIN absensi_consumption_points p ON p.id = l.point_id
+          JOIN absensi_users u ON u.id = l.user_id
+          WHERE l.point_id = ?
+          ORDER BY l.scanned_at DESC
+        `).all(pointId)
+      : await absensiDb.prepare(`
+          SELECT l.*, p.name AS point_name, p.code AS point_code,
+                 u.full_name, u.username, u.division, u.company, u.member_type
+          FROM absensi_consumption_logs l
+          JOIN absensi_consumption_points p ON p.id = l.point_id
+          JOIN absensi_users u ON u.id = l.user_id
+          ORDER BY l.scanned_at DESC
+        `).all();
+
+    res.json({
+      success: true,
+      data: rows.map((r) => ({
+        ...r,
+        scanned_at_display: r.scanned_at_display || `${r.scanned_at} WIB`,
+        wib: wibPayload(r.scanned_at),
+      })),
+      server_time: wibStamp(),
+    });
+  } catch (err) {
+    console.error('[ABSENSI] consumption logs error:', err);
+    res.status(500).json({ success: false, message: 'Gagal memuat riwayat pengambilan' });
+  }
+});
+
+// DELETE /api/absensi/consumption/logs/:id — hapus 1 catatan pengambilan (staff, koreksi)
+router.delete('/logs/:id', authenticateAbsensi, requireAbsensiKoordinator, async (req, res) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    const existing = await absensiDb.prepare('SELECT id FROM absensi_consumption_logs WHERE id = ?').get(id);
+    if (!existing) return res.status(404).json({ success: false, message: 'Catatan pengambilan tidak ditemukan' });
+    await absensiDb.prepare('DELETE FROM absensi_consumption_logs WHERE id = ?').run(id);
+    res.json({ success: true, message: 'Catatan pengambilan dihapus' });
+  } catch (err) {
+    console.error('[ABSENSI] consumption log delete error:', err);
+    res.status(500).json({ success: false, message: 'Gagal menghapus catatan pengambilan' });
+  }
+});
+
+export default router;

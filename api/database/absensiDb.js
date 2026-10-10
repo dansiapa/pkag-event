@@ -85,6 +85,14 @@ export function generatePointCode() {
   return `ABS-T-${out}`;
 }
 
+/** Kode unik untuk titik konsumsi (isi barcode pengambilan konsumsi). */
+export function generateConsumptionCode() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let out = '';
+  for (let i = 0; i < 8; i++) out += chars[Math.floor(Math.random() * chars.length)];
+  return `ABS-C-${out}`;
+}
+
 /** Username otomatis untuk anggota baru. */
 export function generateUsername(fullName, suffix = '') {
   const base = String(fullName || 'anggota')

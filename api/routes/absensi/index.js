@@ -8,6 +8,8 @@ import authRoutes from './auth.js';
 import memberRoutes from './members.js';
 import pointRoutes from './points.js';
 import attendanceRoutes from './attendance.js';
+import attendanceFormRoutes from './attendanceForms.js';
+import consumptionRoutes from './consumption.js';
 import reportRoutes from './reports.js';
 import userRoutes from './users.js';
 import { ensureAbsensiDb } from '../../database/absensiDb.js';
@@ -33,6 +35,8 @@ router.use('/auth', authRoutes);
 router.use('/members', memberRoutes);
 router.use('/points', pointRoutes);
 router.use('/attendance', attendanceRoutes);
+router.use('/attendance-forms', attendanceFormRoutes);
+router.use('/consumption', consumptionRoutes);
 router.use('/reports', reportRoutes);
 router.use('/users', userRoutes);
 

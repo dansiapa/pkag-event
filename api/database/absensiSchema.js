@@ -116,6 +116,72 @@ CREATE TABLE IF NOT EXISTS absensi_settings (
     updated_at TEXT
 );
 
+-- Form absensi (dibuat admin/koordinator): judul + jadwal, status buka/tutup.
+-- Satu form absensi = satu agenda/pertemuan yang kehadirannya dikonfirmasi anggota.
+CREATE TABLE IF NOT EXISTS absensi_attendance_forms (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL,
+    description TEXT,
+    -- Jendela pengisian (WIB, 'YYYY-MM-DD HH:mm:ss')
+    open_at TEXT,
+    close_at TEXT,
+    is_active INTEGER DEFAULT 1,
+    created_by INTEGER,
+    created_at TEXT,
+    updated_at TEXT
+);
+
+-- Jawaban form absensi per anggota (1 baris per user per form; bisa di-reset admin).
+CREATE TABLE IF NOT EXISTS absensi_form_responses (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    form_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    -- Status kehadiran: 'hadir' | 'tidak_hadir'
+    attendance_status TEXT NOT NULL,
+    note TEXT,
+    submitted_at TEXT,
+    updated_at TEXT,
+    UNIQUE(form_id, user_id)
+);
+
+-- Titik konsumsi (barcode unik yang di-generate admin, dipindai anggota).
+-- Satu titik = satu sesi pengambilan (mis. "Konsumsi Siang").
+CREATE TABLE IF NOT EXISTS absensi_consumption_points (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code TEXT UNIQUE NOT NULL,
+    name TEXT NOT NULL,
+    description TEXT,
+    is_active INTEGER DEFAULT 1,
+    created_by INTEGER,
+    created_at TEXT,
+    updated_at TEXT
+);
+
+-- Riwayat pengambilan konsumsi (hasil scan barcode titik konsumsi).
+CREATE TABLE IF NOT EXISTS absensi_consumption_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    point_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    -- 'scan' (swalayan) atau 'manual' (diinput admin)
+    method TEXT DEFAULT 'scan',
+    --Snapshot status kehadiran saat pengambilan (audit)
+    attendance_status TEXT,
+    recorded_by INTEGER,
+    scanned_at TEXT,
+    scan_date TEXT,
+    scanned_at_display TEXT,
+    note TEXT,
+    created_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_absensi_att_forms_active ON absensi_attendance_forms(is_active);
+CREATE INDEX IF NOT EXISTS idx_absensi_form_resp_form ON absensi_form_responses(form_id);
+CREATE INDEX IF NOT EXISTS idx_absensi_form_resp_user ON absensi_form_responses(user_id);
+CREATE INDEX IF NOT EXISTS idx_absensi_consum_code ON absensi_consumption_points(code);
+CREATE INDEX IF NOT EXISTS idx_absensi_consum_logs_point ON absensi_consumption_logs(point_id);
+CREATE INDEX IF NOT EXISTS idx_absensi_consum_logs_user ON absensi_consumption_logs(user_id);
+CREATE INDEX IF NOT EXISTS idx_absensi_consum_logs_date ON absensi_consumption_logs(scan_date);
+
 CREATE INDEX IF NOT EXISTS idx_absensi_users_username ON absensi_users(username);
 CREATE INDEX IF NOT EXISTS idx_absensi_users_role ON absensi_users(role);
 CREATE INDEX IF NOT EXISTS idx_absensi_points_code ON absensi_points(code);

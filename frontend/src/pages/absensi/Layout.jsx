@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboardIcon, UsersIcon, MapPinIcon, ClipboardListIcon,
   BarChartIcon, ShieldIcon, QrCodeIcon, LogOutIcon, MenuIcon, XIcon, ScanLineIcon,
+  FileTextIcon, UtensilsIcon,
 } from '../../components/icons';
 import { useAbsensiAuthStore } from '../../hooks/useAbsensiAuth';
 import { wibNowTime } from '../../utils/wib';
@@ -11,8 +12,10 @@ import { wibNowTime } from '../../utils/wib';
 const menuItems = [
   { path: '/absensi', icon: LayoutDashboardIcon, label: 'Dashboard', roles: ['admin', 'koordinator'] },
   { path: '/absensi/members', icon: UsersIcon, label: 'Anggota', roles: ['admin', 'koordinator'] },
+  { path: '/absensi/attendance-forms', icon: FileTextIcon, label: 'Form Absensi', roles: ['admin', 'koordinator'] },
   { path: '/absensi/points', icon: MapPinIcon, label: 'Barcode Absensi', roles: ['admin', 'koordinator'] },
   { path: '/absensi/attendance', icon: ClipboardListIcon, label: 'Kehadiran', roles: ['admin', 'koordinator'] },
+  { path: '/absensi/consumption', icon: UtensilsIcon, label: 'Konsumsi', roles: ['admin', 'koordinator'] },
   { path: '/absensi/reports', icon: BarChartIcon, label: 'Laporan', roles: ['admin', 'koordinator'] },
   { path: '/absensi/users', icon: ShieldIcon, label: 'Pengguna', roles: ['admin'] },
 ];

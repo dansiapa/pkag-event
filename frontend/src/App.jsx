@@ -42,6 +42,9 @@ import AbsensiPoints from './pages/absensi/Points';
 import AbsensiAttendance from './pages/absensi/Attendance';
 import AbsensiReports from './pages/absensi/Reports';
 import AbsensiUsers from './pages/absensi/Users';
+import AbsensiAttendanceForms from './pages/absensi/AttendanceForms';
+import AbsensiConsumption from './pages/absensi/Consumption';
+import AbsensiFormFill from './pages/absensi/FormFill';
 
 // Guard modul absensi — terpisah dari auth aplikasi event
 function AbsensiProtected({ children, roles = ['admin', 'koordinator', 'anggota'] }) {
@@ -116,10 +119,15 @@ export default function App() {
 
         <Route path="/absensi" element={<AbsensiStaff><AbsensiDashboard /></AbsensiStaff>} />
         <Route path="/absensi/members" element={<AbsensiStaff><AbsensiMembers /></AbsensiStaff>} />
+        <Route path="/absensi/attendance-forms" element={<AbsensiStaff><AbsensiAttendanceForms /></AbsensiStaff>} />
         <Route path="/absensi/points" element={<AbsensiStaff><AbsensiPoints /></AbsensiStaff>} />
         <Route path="/absensi/attendance" element={<AbsensiStaff><AbsensiAttendance /></AbsensiStaff>} />
+        <Route path="/absensi/consumption" element={<AbsensiStaff><AbsensiConsumption /></AbsensiStaff>} />
         <Route path="/absensi/reports" element={<AbsensiStaff><AbsensiReports /></AbsensiStaff>} />
         <Route path="/absensi/users" element={<AbsensiProtected roles={['admin']}><AbsensiLayout><AbsensiUsers /></AbsensiLayout></AbsensiProtected>} />
+
+        {/* Anggota mengisi form absensi (link yang dibagikan admin) */}
+        <Route path="/absensi/form/:id" element={<AbsensiProtected><AbsensiFormFill /></AbsensiProtected>} />
         
         {/* 404 */}
         <Route path="*" element={<Navigate to="/" replace />} />
