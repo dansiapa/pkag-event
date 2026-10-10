@@ -1,12 +1,15 @@
 /**
  * Konsumsi (modul ABSENSI) — /api/absensi/consumption/*
  *
- * Alur:
+ * Alur (KETAT):
  *  - Admin membuat SATU titik konsumsi (barcode unik) yang ditempel di lokasi.
- *  - Anggota (login) memindai barcode itu. Sistem MENGECEK status kehadiran
- *    pada form absensi: yang konfirmasi 'hadir' boleh mengambil (tercatat),
- *    yang 'tidak_hadir' / belum isi -> ditolak.
- *  - Admin bisa OVERRIDE manual (tandai tangan) untuk kasus khusus.
+ *  - Anggota (login) memindai barcode itu. WAJIB status kehadiran 'hadir'
+ *    pada form absensi terbaru. yang 'tidak_hadir' / belum isi -> DITOLAK
+ *    (403 not_attending), kecuali ada izin khusus.
+ *  - PENGECUALIAN: admin/koordinator memberi izin khusus per titik per user
+ *    (tabel absensi_consumption_allowances) — user tersebut bisa SCAN sendiri
+ *    meski tidak hadir/belum isi form. Tercatat sebagai 'izin khusus admin'.
+ *  - Admin juga bisa OVERRIDE manual (tandai tangan) untuk kasus khusus.
  *
  * Catatan: pengecekan "hadir" memakai form absensi AKTIF terbaru (jendela buka).
  * Bila tidak ada form absensi yang relevan, pengambilan tetap diizinkan agar
@@ -213,8 +216,9 @@ router.delete('/points/:id', authenticateAbsensi, requireAbsensiAdmin, async (re
 /**
  * POST /api/absensi/consumption/scan
  * Body: { point_code }
- * Anggota (login) memindai barcode titik konsumsi. Sistem cek status kehadiran
- * pada form absensi: 'hadir' -> boleh ambil (tercatat); selain itu -> ditolak.
+ * KETAT: hanya anggota dengan status kehadiran 'hadir' pada form absensi
+ * terbaru yang boleh scan. Pengecualian: baris izin khusus dari admin/
+ * koordinator (absensi_consumption_allowances) per titik per user.
  * Satu anggota hanya boleh mengambil SEKALI per titik konsumsi.
  */
 router.post('/scan', authenticateAbsensi, async (req, res) => {
@@ -249,17 +253,25 @@ router.post('/scan', authenticateAbsensi, async (req, res) => {
       });
     }
 
-    // Cek kehadiran pada form absensi terbaru
+    // KETAT: cek kehadiran pada form absensi terbaru — wajib 'hadir',
+    // kecuali ada izin khusus dari admin/koordinator untuk titik ini.
     const att = await resolveAttendance(user.id);
+    let viaAllowance = false;
     if (att.status !== 'hadir') {
-      return res.status(403).json({
-        success: false,
-        status: 'not_attending',
-        attendance_status: att.status,
-        message: att.status === 'tidak_hadir'
-          ? 'Kamu terkonfirmasi TIDAK HADIR, sehingga tidak bisa mengambil konsumsi.'
-          : 'Kamu belum mengisi form absensi (konfirmasi kehadiran). Hubungi panitia/admin.',
-      });
+      const allow = await absensiDb.prepare(
+        'SELECT id, note FROM absensi_consumption_allowances WHERE point_id = ? AND user_id = ?'
+      ).get(point.id, user.id);
+      if (!allow) {
+        return res.status(403).json({
+          success: false,
+          status: 'not_attending',
+          attendance_status: att.status,
+          message: att.status === 'tidak_hadir'
+            ? 'Kamu terkonfirmasi TIDAK HADIR, sehingga tidak bisa mengambil konsumsi. Minta izin khusus ke admin bila perlu.'
+            : 'Kamu belum mengisi form absensi (konfirmasi kehadiran). Isi form dulu atau minta izin khusus ke admin.',
+        });
+      }
+      viaAllowance = true;
     }
 
     const now = wibStamp(new Date());
@@ -267,7 +279,7 @@ router.post('/scan', authenticateAbsensi, async (req, res) => {
       INSERT INTO absensi_consumption_logs
         (point_id, user_id, method, attendance_status, recorded_by, scanned_at, scan_date, scanned_at_display, note, created_at)
       VALUES (?, ?, 'scan', ?, ?, ?, ?, ?, ?, ?)
-    `).run(point.id, user.id, att.status, req.absensiUser.id, now.datetime, now.date, now.display, null, now.datetime);
+    `).run(point.id, user.id, att.status, req.absensiUser.id, now.datetime, now.date, now.display, viaAllowance ? 'izin khusus admin' : null, now.datetime);
 
     res.json({
       success: true,
@@ -279,6 +291,7 @@ router.post('/scan', authenticateAbsensi, async (req, res) => {
         member_type: user.member_type,
         point_name: point.name,
         attendance_status: att.status,
+        via_allowance: viaAllowance,
         form_title: att.form_title,
         scanned_at: now.datetime,
         scan_time: now.timeShort,
@@ -335,6 +348,92 @@ router.post('/manual', authenticateAbsensi, requireAbsensiKoordinator, async (re
   } catch (err) {
     console.error('[ABSENSI] consumption manual error:', err);
     res.status(500).json({ success: false, message: 'Gagal mencatat pengambilan manual' });
+  }
+});
+
+/**
+ * GET /api/absensi/consumption/allowances?point_id=
+ * Daftar izin khusus (staff): user yang boleh scan meski tidak hadir.
+ */
+router.get('/allowances', authenticateAbsensi, requireAbsensiKoordinator, async (req, res) => {
+  try {
+    const pointId = req.query.point_id ? parseInt(req.query.point_id, 10) : null;
+    const rows = pointId
+      ? await absensiDb.prepare(`
+          SELECT a.*, u.full_name, u.username, u.member_type, u.division,
+                 p.name AS point_name, p.code AS point_code,
+                 o.full_name AS created_by_name
+          FROM absensi_consumption_allowances a
+          JOIN absensi_users u ON u.id = a.user_id
+          JOIN absensi_consumption_points p ON p.id = a.point_id
+          LEFT JOIN absensi_users o ON o.id = a.created_by
+          WHERE a.point_id = ?
+          ORDER BY a.created_at DESC
+        `).all(pointId)
+      : await absensiDb.prepare(`
+          SELECT a.*, u.full_name, u.username, u.member_type, u.division,
+                 p.name AS point_name, p.code AS point_code,
+                 o.full_name AS created_by_name
+          FROM absensi_consumption_allowances a
+          JOIN absensi_users u ON u.id = a.user_id
+          JOIN absensi_consumption_points p ON p.id = a.point_id
+          LEFT JOIN absensi_users o ON o.id = a.created_by
+          ORDER BY a.created_at DESC
+        `).all();
+    res.json({ success: true, data: rows, server_time: wibStamp() });
+  } catch (err) {
+    console.error('[ABSENSI] allowances list error:', err);
+    res.status(500).json({ success: false, message: 'Gagal memuat izin khusus' });
+  }
+});
+
+/**
+ * POST /api/absensi/consumption/allowances — beri izin khusus (staff).
+ * Body: { point_id, user_id, note } — user ini boleh SCAN meski tidak hadir.
+ */
+router.post('/allowances', authenticateAbsensi, requireAbsensiKoordinator, async (req, res) => {
+  try {
+    const pointId = parseInt(req.body?.point_id, 10);
+    const userId = parseInt(req.body?.user_id, 10);
+    const note = clean(req.body?.note, 500);
+    if (!pointId || !userId) {
+      return res.status(400).json({ success: false, message: 'point_id dan user_id wajib diisi' });
+    }
+    const point = await absensiDb.prepare('SELECT id, name FROM absensi_consumption_points WHERE id = ?').get(pointId);
+    if (!point) return res.status(404).json({ success: false, message: 'Titik konsumsi tidak ditemukan' });
+    const user = await absensiDb.prepare('SELECT id, full_name FROM absensi_users WHERE id = ?').get(userId);
+    if (!user) return res.status(404).json({ success: false, message: 'Anggota tidak ditemukan' });
+    const dup = await absensiDb.prepare(
+      'SELECT id FROM absensi_consumption_allowances WHERE point_id = ? AND user_id = ?'
+    ).get(pointId, userId);
+    if (dup) return res.status(400).json({ success: false, status: 'already_allowed', message: 'Izin khusus sudah ada untuk user ini di titik ini' });
+    const now = wibStamp(new Date());
+    await absensiDb.prepare(`
+      INSERT INTO absensi_consumption_allowances (point_id, user_id, note, created_by, created_at)
+      VALUES (?, ?, ?, ?, ?)
+    `).run(pointId, userId, note, req.absensiUser.id, now.datetime);
+    res.status(201).json({
+      success: true,
+      message: `${user.full_name} kini bisa scan di "${point.name}" meski tidak hadir`,
+      data: { point_id: pointId, user_id: userId },
+    });
+  } catch (err) {
+    console.error('[ABSENSI] allowance create error:', err);
+    res.status(500).json({ success: false, message: 'Gagal memberi izin khusus' });
+  }
+});
+
+// DELETE /api/absensi/consumption/allowances/:id — cabut izin khusus (staff)
+router.delete('/allowances/:id', authenticateAbsensi, requireAbsensiKoordinator, async (req, res) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    const existing = await absensiDb.prepare('SELECT id FROM absensi_consumption_allowances WHERE id = ?').get(id);
+    if (!existing) return res.status(404).json({ success: false, message: 'Izin khusus tidak ditemukan' });
+    await absensiDb.prepare('DELETE FROM absensi_consumption_allowances WHERE id = ?').run(id);
+    res.json({ success: true, message: 'Izin khusus dicabut' });
+  } catch (err) {
+    console.error('[ABSENSI] allowance delete error:', err);
+    res.status(500).json({ success: false, message: 'Gagal mencabut izin khusus' });
   }
 });
 

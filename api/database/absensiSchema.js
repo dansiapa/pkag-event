@@ -157,6 +157,22 @@ CREATE TABLE IF NOT EXISTS absensi_consumption_points (
     updated_at TEXT
 );
 
+-- Izin khusus konsumsi (pengecualian ketat): user yang TIDAK hadir tapi
+-- diizinkan admin/koordinator untuk tetap scan barcode konsumsi di titik
+-- tertentu. Tanpa baris izin ini, scan konsumsi WAJIB status 'hadir'.
+CREATE TABLE IF NOT EXISTS absensi_consumption_allowances (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    point_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    note TEXT,
+    created_by INTEGER,
+    created_at TEXT,
+    UNIQUE(point_id, user_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_absensi_consum_allow_point ON absensi_consumption_allowances(point_id);
+CREATE INDEX IF NOT EXISTS idx_absensi_consum_allow_user ON absensi_consumption_allowances(user_id);
+
 -- Riwayat pengambilan konsumsi (hasil scan barcode titik konsumsi).
 CREATE TABLE IF NOT EXISTS absensi_consumption_logs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
