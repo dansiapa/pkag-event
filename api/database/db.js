@@ -372,6 +372,12 @@ export async function initDatabase() {
     console.log('✅ Added registrations.attendee_type column');
   } catch (e) { /* sudah ada */ }
 
+  // ---- Sesi: build_id untuk logout paksa saat redeploy ----
+  try {
+    await client.execute('ALTER TABLE user_sessions ADD COLUMN build_id TEXT');
+    console.log('✅ Added user_sessions.build_id column');
+  } catch (e) { /* sudah ada */ }
+
   await backfillEventTickets();
   
   console.log('✅ Database initialized (Turso)');

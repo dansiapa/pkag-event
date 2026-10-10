@@ -1,6 +1,6 @@
 import jwt from 'jsonwebtoken';
 import config from '../config.js';
-import { isSessionActive, hashToken, getSession } from '../utils/sessions.js';
+import { isSessionActive, touchSession, hashToken, getSession } from '../utils/sessions.js';
 
 // Token blacklist (untuk logout) - in production gunakan Redis
 const tokenBlacklist = new Set();
@@ -52,10 +52,13 @@ export async function authenticateToken(req, res, next) {
       if (!active) {
         return res.status(401).json({
           success: false,
-          message: 'Sesi diakhiri: akun ini sudah login di perangkat lain',
+          message: 'Sesi berakhir (tidak ada aktivitas atau sudah login di perangkat lain). Silakan login kembali.',
           code: 'SESSION_REVOKED'
         });
       }
+      // Aktivitas terdeteksi -> perbarui timer idle (auto-logout 5 menit)
+      // Jangan await agar tidak menambah latensi request.
+      touchSession(decoded.payload.sid);
     }
     
     req.user = decoded.payload;

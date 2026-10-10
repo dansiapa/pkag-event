@@ -20,6 +20,13 @@ const config = {
   jwtSecret: process.env.JWT_SECRET,
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '8h',
   jwtRefreshExpiresIn: process.env.JWT_REFRESH_EXPIRES_IN || '7d',
+
+  // Keamanan sesi:
+  // - Sesi dianggap mati jika tidak ada aktivitas selama sessionIdleMinutes menit.
+  // - buildId berubah setiap deploy (Vercel set VERCEL_GIT_COMMIT_SHA otomatis),
+  //   sehingga semua sesi lama otomatis logout saat redeploy.
+  sessionIdleMinutes: parseInt(process.env.SESSION_IDLE_MINUTES || '5', 10),
+  buildId: process.env.BUILD_ID || process.env.VERCEL_GIT_COMMIT_SHA || '',
   
   // CORS
   frontendUrl: process.env.FRONTEND_URL || 'http://localhost:5173',

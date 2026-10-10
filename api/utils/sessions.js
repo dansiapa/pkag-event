@@ -11,8 +11,20 @@
  */
 import crypto from 'crypto';
 import db from '../database/db.js';
+import config from '../config.js';
 
 export const hashToken = (token) => crypto.createHash('sha256').update(String(token)).digest('hex');
+
+/** Ambang tidak-aktif (menit) sebelum sesi dianggap mati. Default 5 menit. */
+export function idleMinutes() {
+  const n = parseInt(String(config.sessionIdleMinutes ?? '5'), 10);
+  return Number.isFinite(n) && n > 0 ? n : 5;
+}
+
+/** ID build/deploy saat ini — berubah setiap redeploy -> paksa logout semua sesi lama. */
+export function currentBuildId() {
+  return config.buildId || '';
+}
 
 /** Perkiraan waktu kedaluwarsa sesi (mengikuti umur refresh token). */
 function expiryFromNow() {
@@ -48,9 +60,9 @@ export async function createSession(user, token, req = {}) {
 
   try {
     await db.prepare(`
-      INSERT INTO user_sessions (user_id, session_id, token_hash, user_agent, ip, expires_at)
-      VALUES (?, ?, ?, ?, ?, ?)
-    `).run(user.id, sessionId, hashToken(token), userAgent, ip, expiryFromNow());
+      INSERT INTO user_sessions (user_id, session_id, token_hash, user_agent, ip, expires_at, build_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+    `).run(user.id, sessionId, hashToken(token), userAgent, ip, expiryFromNow(), currentBuildId() || null);
   } catch (e) {
     console.error('createSession error:', e.message);
     // Jangan gagalkan login hanya karena pencatatan sesi bermasalah
@@ -59,20 +71,52 @@ export async function createSession(user, token, req = {}) {
   return sessionId;
 }
 
-/** Sesi masih aktif? (ada di DB dan belum kedaluwarsa) */
+/** Sesi masih aktif? (ada di DB, belum kedaluwarsa, tidak idle terlalu lama, build sama). */
 export async function isSessionActive(sessionId) {
   if (!sessionId) return true; // token lama (sebelum fitur ini) tetap dihormati
   try {
-    const row = await db.prepare('SELECT id, expires_at FROM user_sessions WHERE session_id = ?').get(sessionId);
+    // Ambil baris + hitung selisih menit sejak aktivitas terakhir langsung di SQL
+    // (CURRENT_TIMESTAMP & julianday berbahasa UTC -> aman dari beda zona waktu).
+    const row = await db.prepare(`
+      SELECT id, expires_at, build_id,
+             (julianday('now') - julianday(COALESCE(last_seen_at, created_at))) * 1440.0 AS idle_min
+      FROM user_sessions WHERE session_id = ?
+    `).get(sessionId);
     if (!row) return false;
+
+    // (1) Kedaluwarsa absolut (mengikuti umur refresh token)
     if (row.expires_at && new Date(row.expires_at) < new Date()) {
       await db.prepare('DELETE FROM user_sessions WHERE session_id = ?').run(sessionId);
       return false;
     }
+
+    // (2) Build/deploy berubah -> paksa logout semua sesi lama (logout saat redeploy)
+    const cur = currentBuildId();
+    if (cur && row.build_id && row.build_id !== cur) {
+      await db.prepare('DELETE FROM user_sessions WHERE session_id = ?').run(sessionId);
+      return false;
+    }
+
+    // (3) Tidak ada aktivitas > ambang idle -> anggap mati (auto-logout)
+    if (typeof row.idle_min === 'number' && row.idle_min > idleMinutes()) {
+      await db.prepare('DELETE FROM user_sessions WHERE session_id = ?').run(sessionId);
+      return false;
+    }
+
     return true;
   } catch (e) {
     console.error('isSessionActive error:', e.message);
     return true; // fail-open: gangguan DB jangan mengunci semua pengguna
+  }
+}
+
+/** Perbarui last_seen_at saat ada aktivitas (dipanggil middleware auth tiap request). */
+export async function touchSession(sessionId) {
+  if (!sessionId) return;
+  try {
+    await db.prepare('UPDATE user_sessions SET last_seen_at = CURRENT_TIMESTAMP WHERE session_id = ?').run(sessionId);
+  } catch (e) {
+    console.error('touchSession error:', e.message);
   }
 }
 

@@ -70,6 +70,25 @@ export default function FormResponses() {
     return (s.includes(',') || s.includes('"') || s.includes('\n')) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   const isFileField = (f) => f.field_type === 'file';
+
+  // Nilai untuk DITAMPILKAN di tabel. Beberapa field (checkbox/multi) disimpan
+  // sebagai JSON string (mis. ["A","B"]); ubah jadi teks terbaca "A, B".
+  // Juga normalkan "\n" literal menjadi newline asli agar whitespace-pre-wrap
+  // menampilkannya dengan benar (mencegah sel terlihat "kosong").
+  const displayAnswer = (val) => {
+    if (val === undefined || val === null) return '';
+    let s = String(val);
+    const trimmed = s.trim();
+    if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) s = parsed.map(v => String(v)).join(', ');
+      } catch { /* biarkan apa adanya */ }
+    }
+    // Ubah escape literal \n / \r\n / \t menjadi karakter asli
+    s = s.replace(/\\r\\n/g, '\n').replace(/\\n/g, '\n').replace(/\\t/g, '\t');
+    return s;
+  };
   const exportCSV = () => {
     if (filtered.length === 0) return;
 
@@ -204,7 +223,7 @@ export default function FormResponses() {
                           {r.answer_files[f.id].view_link}
                         </a>
                       </div>
-                    ) : (r.answers?.[f.id] || '-')}
+                    ) : (displayAnswer(r.answers?.[f.id]) || '-')}
                   </td>
                 ))}
                 <td className="px-4 py-3 text-gray-500 whitespace-nowrap">{new Date(r.submitted_at).toLocaleString()}</td>

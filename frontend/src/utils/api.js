@@ -40,6 +40,20 @@ api.interceptors.response.use(
     const status = error.response?.status;
     const original = error.config || {};
     const isAuthEndpoint = String(original.url || '').includes('/auth/');
+    const code = error.response?.data?.code;
+
+    // Sesi dicabut (idle > 5 menit, login di perangkat lain, atau logout saat
+    // redeploy) -> jangan buang waktu refresh (pasti gagal), langsung logout.
+    if (status === 401 && code === 'SESSION_REVOKED') {
+      try { localStorage.removeItem('pkag-auth'); } catch {}
+      delete api.defaults.headers.common['Authorization'];
+      const isAdminPage = window.location.pathname.startsWith('/admin');
+      const isLoginPage = window.location.pathname === '/admin/login';
+      if (isAdminPage && !isLoginPage) {
+        window.location.href = '/admin/login';
+      }
+      return Promise.reject(error);
+    }
 
     // Access token kedaluwarsa -> refresh SEKALI lalu ulangi request asli.
     // (Refresh token tersimpan di 'pkag-auth' sejak login; gagal refresh
