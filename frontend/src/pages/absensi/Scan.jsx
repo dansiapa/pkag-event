@@ -87,6 +87,11 @@ export default function AbsensiScan() {
       if (d?.status === 'already_taken' || d?.status === 'already_scanned') {
         setResult({ type: 'warning', data: d.data, message: d.message });
         toast.error(d.message || 'Sudah tercatat');
+      } else if (d?.status === 'not_attending') {
+        // Panitia/talent yang belum isi form atau konfirmasi tidak hadir:
+        // arahkan ke Absensi Saya untuk isi form dulu.
+        setResult({ type: 'error', data: d?.data, message: d.message, needForm: true });
+        toast.error(d.message || 'Belum bisa ambil konsumsi');
       } else {
         setResult({ type: 'error', data: d?.data, message: d?.message || 'Absensi gagal' });
         toast.error(d?.message || 'Absensi gagal');
@@ -322,6 +327,15 @@ export default function AbsensiScan() {
               </p>
               {!result.data?.point_name && result.message && (
                 <p className="text-sm text-gray-700 mt-1">{result.message}</p>
+              )}
+              {result.needForm && (
+                <Link
+                  to="/absensi/saya"
+                  className="inline-flex items-center gap-1.5 mt-3 px-3 py-2 text-sm font-semibold text-white bg-[#002B5C] rounded-lg"
+                >
+                  <ClipboardListIcon className="w-4 h-4" />
+                  Isi Form Absensi dulu
+                </Link>
               )}
             </div>
           </div>

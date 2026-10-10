@@ -75,7 +75,7 @@ export default function AbsensiMyAttendance() {
             className="inline-flex items-center gap-2 px-3 py-2 text-sm font-medium text-[#002B5C] bg-white border-2 border-gray-200 rounded-lg hover:bg-gray-50"
           >
             <ScanLineIcon className="w-4 h-4" />
-            Scan Absensi
+            Scan Konsumsi
           </Link>
           <button
             onClick={handleLogout}

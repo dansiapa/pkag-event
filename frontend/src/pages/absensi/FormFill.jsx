@@ -150,7 +150,7 @@ export default function AbsensiFormFill() {
 
         <div className="mt-4 text-center">
           <Link to="/absensi/scan" className="inline-flex items-center gap-1.5 text-sm text-gray-500 hover:text-[#002B5C]">
-            <ScanLineIcon className="w-4 h-4" />Scan Absensi
+            <ScanLineIcon className="w-4 h-4" />Scan Konsumsi
           </Link>
         </div>
       </div>

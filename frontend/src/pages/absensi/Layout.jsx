@@ -130,7 +130,7 @@ export default function AbsensiLayout({ children }) {
           <div className="pt-4 mt-4 border-t border-white/10">
             <Link to="/absensi/scan" onClick={() => setSidebarOpen(false)} className={linkClass(location.pathname === '/absensi/scan')}>
               <ScanLineIcon className="w-5 h-5" />
-              <span>Scan Absensi</span>
+              <span>Scan Konsumsi</span>
             </Link>
             <Link to="/absensi/saya" onClick={() => setSidebarOpen(false)} className={linkClass(location.pathname === '/absensi/saya')}>
               <QrCodeIcon className="w-5 h-5" />
