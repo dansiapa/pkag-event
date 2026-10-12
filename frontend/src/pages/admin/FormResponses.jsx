@@ -89,8 +89,10 @@ export default function FormResponses() {
     s = s.replace(/\\r\\n/g, '\n').replace(/\\n/g, '\n').replace(/\\t/g, '\t');
     return s;
   };
+  // CSV: pakai data APA ADANYA (semua respons, tanpa filter lengkap & tanpa filter search).
+  // Filter (respons tidak lengkap + kolom search) hanya untuk TAMPILAN depan/tabel.
   const exportCSV = () => {
-    if (filtered.length === 0) return;
+    if (allResponses.length === 0) return;
 
     // Kolom HANYA mengikuti field form (+ nomor urut & waktu submit).
     // Field upload menghasilkan 2 kolom: Nama File + Link Drive.
@@ -100,8 +102,8 @@ export default function FormResponses() {
         : f.label_id).flat().map(csvCell),
       'Submitted'];
 
-    // Rows
-    const rows = filtered.map((r, i) => {
+    // Rows: APA ADANYA — semua respons tanpa filter
+    const rows = allResponses.map((r, i) => {
       const row = [
         i + 1,
         ...fields.map(f => {
@@ -162,7 +164,7 @@ export default function FormResponses() {
           </h1>
         </div>
         <div className="flex gap-2">
-          <Button onClick={exportCSV} disabled={filtered.length === 0}><DownloadIcon className="w-4 h-4 mr-2" />Export CSV</Button>
+          <Button onClick={exportCSV} disabled={allResponses.length === 0}><DownloadIcon className="w-4 h-4 mr-2" />Export CSV</Button>
           <Button variant="danger" onClick={handleClear} loading={clearing} disabled={allResponses.length === 0} title="Hapus semua respons form ini">
             <TrashIcon className="w-4 h-4 mr-2" />Kosongkan Respons
           </Button>
@@ -184,7 +186,7 @@ export default function FormResponses() {
       </div>
       {allResponses.length - completeResponses.length > 0 && (
         <p className="text-xs text-amber-600 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mb-4">
-          {allResponses.length - completeResponses.length} respons tidak lengkap (ada field wajib kosong) disembunyikan dari tampilan &amp; CSV.
+          {allResponses.length - completeResponses.length} respons tidak lengkap (ada field wajib kosong) disembunyikan dari tampilan depan (tetap ikut di Export CSV).
         </p>
       )}
 
