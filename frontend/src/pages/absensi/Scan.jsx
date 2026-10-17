@@ -19,6 +19,7 @@ export default function AbsensiScan() {
   const [processing, setProcessing] = useState(false);
   const [result, setResult] = useState(null);
   const [manualCode, setManualCode] = useState('');
+  const [paxCount, setPaxCount] = useState(1);
   const [todayCount, setTodayCount] = useState(0);
   const [cameras, setCameras] = useState([]);
   const [selectedCamera, setSelectedCamera] = useState('');
@@ -76,9 +77,9 @@ export default function AbsensiScan() {
     setResult(null);
 
     try {
-      // Scanner kini untuk barcode KONSUMSI (menu Barcode Absensi lama dihapus —
-      // kehadiran dicatat via Form Absensi, scanner mencatat pengambilan konsumsi).
-      const res = await absensiApi.post('/consumption/scan', { point_code: code });
+      // Scanner untuk barcode KONSUMSI (kehadiran dicatat via Form Absensi).
+      // Bisa multiple pax untuk rekap konsumsi banyak orang sekaligus.
+      const res = await absensiApi.post('/consumption/scan', { point_code: code, pax: paxCount });
       setResult({ type: 'success', data: res.data.data, message: res.data.message });
       toast.success(res.data.message || 'Konsumsi tercatat');
       fetchToday();
@@ -315,6 +316,9 @@ export default function AbsensiScan() {
                 <p className="text-sm text-gray-700 mt-2">
                   Konsumsi: <strong>{result.data.point_name}</strong>
                 </p>
+              )}
+              {result.data?.pax && (
+                <p className="text-sm text-gray-700 mt-1">Pax: <strong>{result.data.pax}</strong></p>
               )}
               {result.data?.form_title && (
                 <p className="text-xs text-gray-500 mt-1">Form: {result.data.form_title}</p>

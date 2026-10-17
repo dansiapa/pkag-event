@@ -20,8 +20,8 @@ const ABSENSI_JWT_SECRET =
 const ACCESS_EXPIRES = process.env.ABSENSI_JWT_EXPIRES_IN || '12h';
 const REFRESH_EXPIRES = process.env.ABSENSI_JWT_REFRESH_EXPIRES_IN || '7d';
 
-// Role hierarchy modul absensi: admin > koordinator > anggota
-const ABSENSI_ROLE_LEVEL = { admin: 3, koordinator: 2, anggota: 1 };
+// Role hierarchy modul absensi: admin > anggota
+const ABSENSI_ROLE_LEVEL = { admin: 2, anggota: 1 };
 
 const tokenBlacklist = new Set();
 

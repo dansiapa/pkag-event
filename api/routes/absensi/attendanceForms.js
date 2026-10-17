@@ -2,9 +2,11 @@
  * Form Absensi — /api/absensi/attendance-forms/*
  *
  * Alur:
- *  - Admin/koordinator MEMBUAT form absensi (judul + jadwal buka/tutup).
+ *  - Admin MEMBUAT form absensi (judul + jadwal buka/tutup + opsi langsung buatkan barcode konsumsi).
  *  - Anggota (yang login) mengisi SATU kali: status 'hadir' | 'tidak_hadir' + catatan.
  *  - Admin melihat rekap siapa hadir/tidak & bisa RESET jawaban agar bisa isi ulang.
+ *  - Admin bisa menambahkan kehadiran secara manual untuk anggota yang tidak isi form
+ *    namun hadir pada hari H, agar akun tersebut bisa scan barcode konsumsi.
  *
  * Modul terisolasi: hanya menyentuh tabel absensi_*.
  */
@@ -13,7 +15,6 @@ import express from 'express';
 import absensiDb from '../../database/absensiDb.js';
 import {
   authenticateAbsensi,
-  requireAbsensiKoordinator,
   requireAbsensiAdmin,
 } from '../../middleware/absensiAuth.js';
 import { wibStamp, wibPayload } from '../../utils/wib.js';
@@ -48,6 +49,7 @@ function decorateForm(row, extra = {}) {
   return {
     ...row,
     is_active: Number(row.is_active) ? 1 : 0,
+    generate_consumption_barcode: Number(row.generate_consumption_barcode) ? 1 : 0,
     created_at_wib: row.created_at ? wibPayload(row.created_at) : null,
     open_at_wib: row.open_at ? wibPayload(row.open_at) : null,
     close_at_wib: row.close_at ? wibPayload(row.close_at) : null,
@@ -72,8 +74,8 @@ async function formSummary(formId) {
   };
 }
 
-// GET /api/absensi/attendance-forms — daftar form absensi + ringkasan (staff)
-router.get('/', authenticateAbsensi, requireAbsensiKoordinator, async (req, res) => {
+// GET /api/absensi/attendance-forms — daftar form absensi + ringkasan (admin)
+router.get('/', authenticateAbsensi, requireAbsensiAdmin, async (req, res) => {
   try {
     const rows = await absensiDb.prepare(`
       SELECT * FROM absensi_attendance_forms ORDER BY is_active DESC, id DESC
@@ -112,8 +114,8 @@ router.get('/active', authenticateAbsensi, async (req, res) => {
   }
 });
 
-// GET /api/absensi/attendance-forms/:id — detail + rekap + daftar jawaban (staff)
-router.get('/:id', authenticateAbsensi, requireAbsensiKoordinator, async (req, res) => {
+// GET /api/absensi/attendance-forms/:id — detail + rekap + daftar jawaban (admin)
+router.get('/:id', authenticateAbsensi, requireAbsensiAdmin, async (req, res) => {
   try {
     const id = parseInt(req.params.id, 10);
     const form = await absensiDb.prepare('SELECT * FROM absensi_attendance_forms WHERE id = ?').get(id);
@@ -137,8 +139,8 @@ router.get('/:id', authenticateAbsensi, requireAbsensiKoordinator, async (req, r
   }
 });
 
-// POST /api/absensi/attendance-forms — buat form absensi (staff)
-router.post('/', authenticateAbsensi, requireAbsensiKoordinator, async (req, res) => {
+// POST /api/absensi/attendance-forms — buat form absensi (admin)
+router.post('/', authenticateAbsensi, requireAbsensiAdmin, async (req, res) => {
   try {
     const title = clean(req.body?.title, 200);
     if (!title) return res.status(400).json({ success: false, message: 'Judul form wajib diisi' });
@@ -146,6 +148,7 @@ router.post('/', authenticateAbsensi, requireAbsensiKoordinator, async (req, res
     const open_at = clean(req.body?.open_at, 40);
     const close_at = clean(req.body?.close_at, 40);
     const is_active = req.body?.is_active === false ? 0 : 1;
+    const generateConsumptionBarcode = req.body?.generate_consumption_barcode ? 1 : 0;
 
     const o = parseWib(open_at);
     const c = parseWib(close_at);
@@ -155,9 +158,9 @@ router.post('/', authenticateAbsensi, requireAbsensiKoordinator, async (req, res
 
     const now = wibStamp();
     const result = await absensiDb.prepare(`
-      INSERT INTO absensi_attendance_forms (title, description, open_at, close_at, is_active, created_by, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(title, description, open_at, close_at, is_active, req.absensiUser.id, now.datetime, now.datetime);
+      INSERT INTO absensi_attendance_forms (title, description, open_at, close_at, is_active, generate_consumption_barcode, created_by, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(title, description, open_at, close_at, is_active, generateConsumptionBarcode, req.absensiUser.id, now.datetime, now.datetime);
 
     const created = await absensiDb.prepare('SELECT * FROM absensi_attendance_forms WHERE id = ?').get(result.lastInsertRowid);
     res.status(201).json({ success: true, message: 'Form absensi dibuat', data: decorateForm(created) });
@@ -167,8 +170,8 @@ router.post('/', authenticateAbsensi, requireAbsensiKoordinator, async (req, res
   }
 });
 
-// PUT /api/absensi/attendance-forms/:id — ubah form (staff)
-router.put('/:id', authenticateAbsensi, requireAbsensiKoordinator, async (req, res) => {
+// PUT /api/absensi/attendance-forms/:id — ubah form (admin)
+router.put('/:id', authenticateAbsensi, requireAbsensiAdmin, async (req, res) => {
   try {
     const id = parseInt(req.params.id, 10);
     const existing = await absensiDb.prepare('SELECT * FROM absensi_attendance_forms WHERE id = ?').get(id);
@@ -179,6 +182,9 @@ router.put('/:id', authenticateAbsensi, requireAbsensiKoordinator, async (req, r
     const open_at = req.body?.open_at === undefined ? existing.open_at : clean(req.body?.open_at, 40);
     const close_at = req.body?.close_at === undefined ? existing.close_at : clean(req.body?.close_at, 40);
     const is_active = req.body?.is_active === undefined ? existing.is_active : (req.body?.is_active ? 1 : 0);
+    const generateConsumptionBarcode = req.body?.generate_consumption_barcode === undefined
+      ? existing.generate_consumption_barcode
+      : (req.body?.generate_consumption_barcode ? 1 : 0);
 
     const o = parseWib(open_at);
     const c = parseWib(close_at);
@@ -189,9 +195,10 @@ router.put('/:id', authenticateAbsensi, requireAbsensiKoordinator, async (req, r
     const now = wibStamp();
     await absensiDb.prepare(`
       UPDATE absensi_attendance_forms
-      SET title = ?, description = ?, open_at = ?, close_at = ?, is_active = ?, updated_at = ?
+      SET title = ?, description = ?, open_at = ?, close_at = ?, is_active = ?,
+          generate_consumption_barcode = ?, updated_at = ?
       WHERE id = ?
-    `).run(title, description, open_at, close_at, is_active, now.datetime, id);
+    `).run(title, description, open_at, close_at, is_active, generateConsumptionBarcode, now.datetime, id);
 
     const updated = await absensiDb.prepare('SELECT * FROM absensi_attendance_forms WHERE id = ?').get(id);
     res.json({ success: true, message: 'Form absensi diperbarui', data: decorateForm(updated) });
@@ -201,8 +208,8 @@ router.put('/:id', authenticateAbsensi, requireAbsensiKoordinator, async (req, r
   }
 });
 
-// POST /api/absensi/attendance-forms/:id/toggle — buka/tutup form (staff)
-router.post('/:id/toggle', authenticateAbsensi, requireAbsensiKoordinator, async (req, res) => {
+// POST /api/absensi/attendance-forms/:id/toggle — buka/tutup form (admin)
+router.post('/:id/toggle', authenticateAbsensi, requireAbsensiAdmin, async (req, res) => {
   try {
     const id = parseInt(req.params.id, 10);
     const existing = await absensiDb.prepare('SELECT * FROM absensi_attendance_forms WHERE id = ?').get(id);
@@ -278,8 +285,8 @@ router.get('/:id/my', authenticateAbsensi, async (req, res) => {
   }
 });
 
-// POST /api/absensi/attendance-forms/:id/reset/:userId — reset jawaban agar bisa isi ulang (staff)
-router.post('/:id/reset/:userId', authenticateAbsensi, requireAbsensiKoordinator, async (req, res) => {
+// POST /api/absensi/attendance-forms/:id/reset/:userId — reset jawaban agar bisa isi ulang (admin)
+router.post('/:id/reset/:userId', authenticateAbsensi, requireAbsensiAdmin, async (req, res) => {
   try {
     const id = parseInt(req.params.id, 10);
     const userId = parseInt(req.params.userId, 10);
@@ -307,6 +314,63 @@ router.delete('/:id', authenticateAbsensi, requireAbsensiAdmin, async (req, res)
   } catch (err) {
     console.error('[ABSENSI] attendance-form delete error:', err);
     res.status(500).json({ success: false, message: 'Gagal menghapus form absensi' });
+  }
+});
+
+/**
+ * POST /api/absensi/attendance-forms/:id/manual-attendance
+ * Admin menambahkan kehadiran secara manual untuk anggota yang TIDAK mengisi form
+ * namun hadir pada hari H. Setelah ini, anggota tersebut bisa scan barcode konsumsi.
+ * Body: { user_id, attendance_status: 'hadir' | 'tidak_hadir', note? }
+ */
+router.post('/:id/manual-attendance', authenticateAbsensi, requireAbsensiAdmin, async (req, res) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    const form = await absensiDb.prepare('SELECT * FROM absensi_attendance_forms WHERE id = ?').get(id);
+    if (!form) return res.status(404).json({ success: false, message: 'Form absensi tidak ditemukan' });
+
+    const userId = parseInt(req.body?.user_id, 10);
+    if (!userId) return res.status(400).json({ success: false, message: 'user_id wajib diisi' });
+
+    const targetUser = await absensiDb.prepare('SELECT id, role, is_active FROM absensi_users WHERE id = ?').get(userId);
+    if (!targetUser) return res.status(404).json({ success: false, message: 'Anggota tidak ditemukan' });
+    if (targetUser.role !== 'anggota') {
+      return res.status(400).json({ success: false, message: 'Hanya anggota yang dapat ditambahkan kehadiran secara manual' });
+    }
+    if (!Number(targetUser.is_active)) return res.status(403).json({ success: false, message: 'Akun anggota dinonaktifkan' });
+
+    const status = String(req.body?.attendance_status || 'hadir').trim().toLowerCase();
+    if (!STATUSES.includes(status)) {
+      return res.status(400).json({ success: false, message: 'Status kehadiran tidak valid (hadir / tidak_hadir)' });
+    }
+    const note = clean(req.body?.note, 1000);
+
+    // Cek apakah sudah ada response untuk user ini pada form ini
+    const existing = await absensiDb.prepare(
+      'SELECT id FROM absensi_form_responses WHERE form_id = ? AND user_id = ?'
+    ).get(id, userId);
+    if (existing) {
+      return res.status(400).json({
+        success: false,
+        status: 'already_submitted',
+        message: 'Anggota sudah mengisi form ini. Gunakan reset jawaban bila perlu mengubah.',
+      });
+    }
+
+    const now = wibStamp();
+    await absensiDb.prepare(`
+      INSERT INTO absensi_form_responses (form_id, user_id, attendance_status, note, submitted_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `).run(id, userId, status, note, now.datetime, now.datetime);
+
+    res.status(201).json({
+      success: true,
+      message: `Kehadiran anggota berhasil ditambahkan secara manual (${status === 'hadir' ? 'Hadir' : 'Tidak Hadir'})`,
+      data: { form_id: id, user_id: userId, attendance_status: status, note, submitted_at: now.datetime },
+    });
+  } catch (err) {
+    console.error('[ABSENSI] manual attendance error:', err);
+    res.status(500).json({ success: false, message: 'Gagal menambahkan kehadiran secara manual' });
   }
 });
 

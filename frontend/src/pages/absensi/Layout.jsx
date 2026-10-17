@@ -13,18 +13,17 @@ import { wibNowTime } from '../../utils/wib';
 // Laporan Konsumsi, Pengguna (UAM). Barcode Absensi & Kehadiran (basis titik
 // scan absensi_points) tidak dipakai — kehadiran via Form Absensi.
 const menuItems = [
-  { path: '/absensi', icon: LayoutDashboardIcon, label: 'Dashboard', roles: ['admin', 'koordinator'] },
-  { path: '/absensi/members', icon: UsersIcon, label: 'Anggota', roles: ['admin', 'koordinator'] },
-  { path: '/absensi/attendance-forms', icon: FileTextIcon, label: 'Form Absensi', roles: ['admin', 'koordinator'] },
-  { path: '/absensi/consumption', icon: UtensilsIcon, label: 'Konsumsi', roles: ['admin', 'koordinator'] },
-  { path: '/absensi/reports', icon: BarChartIcon, label: 'Laporan Absensi', roles: ['admin', 'koordinator'] },
-  { path: '/absensi/reports-consumption', icon: ClipboardListIcon, label: 'Laporan Konsumsi', roles: ['admin', 'koordinator'] },
+  { path: '/absensi', icon: LayoutDashboardIcon, label: 'Dashboard', roles: ['admin'] },
+  { path: '/absensi/members', icon: UsersIcon, label: 'Anggota', roles: ['admin'] },
+  { path: '/absensi/attendance-forms', icon: FileTextIcon, label: 'Form Absensi', roles: ['admin'] },
+  { path: '/absensi/consumption', icon: UtensilsIcon, label: 'Konsumsi', roles: ['admin'] },
+  { path: '/absensi/reports', icon: BarChartIcon, label: 'Laporan Absensi', roles: ['admin'] },
+  { path: '/absensi/reports-consumption', icon: ClipboardListIcon, label: 'Laporan Konsumsi', roles: ['admin'] },
   { path: '/absensi/users', icon: ShieldIcon, label: 'Pengguna', roles: ['admin'] },
 ];
 
 const roleDisplay = {
   admin: 'Admin Absensi',
-  koordinator: 'Koordinator',
   anggota: 'Anggota',
 };
 

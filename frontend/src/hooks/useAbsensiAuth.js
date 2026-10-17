@@ -68,8 +68,8 @@ export const useAbsensiAuthStore = create(
 
       /** Peran & helper akses UI. */
       isAdmin: () => get().user?.role === 'admin',
-      isKoordinator: () => ['admin', 'koordinator'].includes(get().user?.role),
-      canAccessAdminArea: () => ['admin', 'koordinator'].includes(get().user?.role),
+      isAnggota: () => get().user?.role === 'anggota',
+      canAccessAdminArea: () => get().user?.role === 'admin',
     }),
     {
       name: ABSENSI_STORAGE_KEY,

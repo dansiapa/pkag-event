@@ -17,11 +17,11 @@ export default function AbsensiDashboard() {
       const [f, c, m] = await Promise.all([
         absensiApi.get('/attendance-forms'),
         absensiApi.get('/reports/consumption/overview'),
-        absensiApi.get('/members?limit=1'),
+        absensiApi.get('/members'),
       ]);
       setForms(f.data.data || []);
       setConsumption(c.data.data || null);
-      setMemberTotal(m.data.pagination?.total ?? 0);
+      setMemberTotal(m.data.length || 0);
     } catch (err) { if (!silent) toast.error(err.response?.data?.message || 'Gagal memuat dashboard'); }
     finally { setLoading(false); }
   }, []);

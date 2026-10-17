@@ -6,7 +6,7 @@
 import express from 'express';
 import bcrypt from 'bcryptjs';
 import absensiDb, { generateUsername, generatePassword } from '../../database/absensiDb.js';
-import { authenticateAbsensi, requireAbsensiKoordinator, sanitizeAbsensiUser } from '../../middleware/absensiAuth.js';
+import { authenticateAbsensi, requireAbsensiAdmin, sanitizeAbsensiUser } from '../../middleware/absensiAuth.js';
 import { wibStamp } from '../../utils/wib.js';
 
 const router = express.Router();
@@ -34,7 +34,7 @@ async function uniqueUsername(base) {
 }
 
 // GET /api/absensi/members — daftar anggota (dengan pencarian & filter)
-router.get('/', authenticateAbsensi, requireAbsensiKoordinator, async (req, res) => {
+router.get('/', authenticateAbsensi, requireAbsensiAdmin, async (req, res) => {
   try {
     const search = String(req.query.search || '').trim();
     const type = String(req.query.type || '').trim().toLowerCase();
@@ -106,7 +106,7 @@ router.get('/', authenticateAbsensi, requireAbsensiKoordinator, async (req, res)
 });
 
 // GET /api/absensi/members/divisions — daftar divisi unik (untuk filter)
-router.get('/divisions', authenticateAbsensi, requireAbsensiKoordinator, async (req, res) => {
+router.get('/divisions', authenticateAbsensi, requireAbsensiAdmin, async (req, res) => {
   try {
     const rows = await absensiDb.prepare(`
       SELECT DISTINCT division FROM absensi_users
@@ -124,7 +124,7 @@ router.get('/divisions', authenticateAbsensi, requireAbsensiKoordinator, async (
  * POST /api/absensi/members — daftarkan anggota baru + buatkan akun login.
  * Field: full_name, email, phone, member_type, division, company, username?, password?
  */
-router.post('/', authenticateAbsensi, requireAbsensiKoordinator, async (req, res) => {
+router.post('/', authenticateAbsensi, requireAbsensiAdmin, async (req, res) => {
   try {
     const fullName = clean(req.body?.full_name, 100);
     const email = clean(req.body?.email, 150);
@@ -205,7 +205,7 @@ router.post('/', authenticateAbsensi, requireAbsensiKoordinator, async (req, res
 });
 
 // PUT /api/absensi/members/:id — ubah data anggota
-router.put('/:id', authenticateAbsensi, requireAbsensiKoordinator, async (req, res) => {
+router.put('/:id', authenticateAbsensi, requireAbsensiAdmin, async (req, res) => {
   try {
     const id = parseInt(req.params.id, 10);
     if (!id) return res.status(400).json({ success: false, message: 'ID tidak valid' });
@@ -253,7 +253,7 @@ router.put('/:id', authenticateAbsensi, requireAbsensiKoordinator, async (req, r
 });
 
 // POST /api/absensi/members/:id/reset-password
-router.post('/:id/reset-password', authenticateAbsensi, requireAbsensiKoordinator, async (req, res) => {
+router.post('/:id/reset-password', authenticateAbsensi, requireAbsensiAdmin, async (req, res) => {
   try {
     const id = parseInt(req.params.id, 10);
     const existing = await absensiDb.prepare('SELECT * FROM absensi_users WHERE id = ?').get(id);
@@ -288,7 +288,7 @@ router.post('/:id/reset-password', authenticateAbsensi, requireAbsensiKoordinato
 });
 
 // DELETE /api/absensi/members/:id — hapus anggota beserta record absensinya
-router.delete('/:id', authenticateAbsensi, requireAbsensiKoordinator, async (req, res) => {
+router.delete('/:id', authenticateAbsensi, requireAbsensiAdmin, async (req, res) => {
   try {
     const id = parseInt(req.params.id, 10);
     const existing = await absensiDb.prepare('SELECT * FROM absensi_users WHERE id = ?').get(id);

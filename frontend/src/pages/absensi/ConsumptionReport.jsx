@@ -48,7 +48,7 @@ export default function AbsensiConsumptionReport() {
           <h1 className="text-2xl font-bold text-gray-900 inline-flex items-center gap-2">
             <ClipboardListIcon className="w-6 h-6 text-[#002B5C]" />Laporan Konsumsi
           </h1>
-          <p className="text-sm text-gray-500 mt-1">{overview ? `${overview.total_taken} pengambilan di ${overview.total_points} titik` : 'Rekap pengambilan konsumsi (WIB)'}</p>
+          <p className="text-sm text-gray-500 mt-1">{overview ? `${overview.total_taken} pengambilan · ${overview.total_pax ?? 0} pax di ${overview.total_points} titik` : 'Rekap pengambilan konsumsi (WIB)'}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Select value={pointFilter} onChange={(e) => setPointFilter(e.target.value)} className="w-52">
@@ -63,6 +63,7 @@ export default function AbsensiConsumptionReport() {
         <div className="grid grid-cols-2 gap-4 mb-6">
           <Card className="p-4"><p className="text-2xl font-bold text-gray-900">{overview?.total_points ?? 0}</p><p className="text-xs text-gray-500">Titik konsumsi</p></Card>
           <Card className="p-4"><p className="text-2xl font-bold text-gray-900">{overview?.total_taken ?? 0}</p><p className="text-xs text-gray-500">Total pengambilan</p></Card>
+          <Card className="p-4"><p className="text-2xl font-bold text-gray-900">{overview?.total_pax ?? 0}</p><p className="text-xs text-gray-500">Total pax konsumsi</p></Card>
         </div>
         <Card className="p-5">
           <h2 className="font-semibold text-gray-900 mb-4">Rekap per Titik Konsumsi</h2>
@@ -70,13 +71,14 @@ export default function AbsensiConsumptionReport() {
             <div className="overflow-x-auto"><table className="w-full text-sm">
               <thead><tr className="text-left text-gray-500 border-b border-gray-100">
                 <th className="py-2 font-semibold">Titik</th><th className="py-2 font-semibold">Kode</th>
-                <th className="py-2 font-semibold text-right">Diambil</th><th className="py-2 font-semibold text-right">Terakhir (WIB)</th><th className="py-2 font-semibold text-right">Status</th>
+                <th className="py-2 font-semibold text-right">Diambil</th><th className="py-2 font-semibold text-right">Pax</th><th className="py-2 font-semibold text-right">Terakhir (WIB)</th><th className="py-2 font-semibold text-right">Status</th>
               </tr></thead>
               <tbody className="divide-y divide-gray-50">
                 {rows.map((r) => (<tr key={r.id}>
                   <td className="py-2.5 pr-3 font-medium text-gray-900">{r.name}</td>
                   <td className="py-2.5 pr-3 font-mono text-xs text-gray-500">{r.code}</td>
                   <td className="py-2.5 text-right font-bold text-gray-900">{r.taken_count}</td>
+                  <td className="py-2.5 text-right font-bold text-gray-900">{r.total_pax ?? 0}</td>
                   <td className="py-2.5 text-right text-xs text-gray-500">{r.last_taken ? formatWib(r.last_taken, 'full') : '\u2014'}</td>
                   <td className="py-2.5 text-right">{r.is_active ? (<span className="px-2 py-0.5 bg-green-100 text-green-700 rounded-full text-[11px] font-medium">BUKA</span>) : (<span className="px-2 py-0.5 bg-gray-200 text-gray-600 rounded-full text-[11px] font-medium">TUTUP</span>)}</td>
                 </tr>))}

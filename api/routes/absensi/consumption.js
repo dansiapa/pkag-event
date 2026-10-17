@@ -22,7 +22,6 @@ import express from 'express';
 import absensiDb, { generateConsumptionCode } from '../../database/absensiDb.js';
 import {
   authenticateAbsensi,
-  requireAbsensiKoordinator,
   requireAbsensiAdmin,
 } from '../../middleware/absensiAuth.js';
 import { wibStamp, wibPayload } from '../../utils/wib.js';
@@ -69,8 +68,8 @@ async function resolveAttendance(userId) {
   return { status: row.attendance_status, form_id: row.form_id, form_title: row.form_title };
 }
 
-// GET /api/absensi/consumption/points — daftar titik konsumsi + jumlah pengambilan (staff)
-router.get('/points', authenticateAbsensi, requireAbsensiKoordinator, async (req, res) => {
+// GET /api/absensi/consumption/points — daftar titik konsumsi + jumlah pengambilan (admin)
+router.get('/points', authenticateAbsensi, requireAbsensiAdmin, async (req, res) => {
   try {
     const rows = await absensiDb.prepare('SELECT * FROM absensi_consumption_points ORDER BY is_active DESC, id DESC').all();
     const out = [];
@@ -82,8 +81,8 @@ router.get('/points', authenticateAbsensi, requireAbsensiKoordinator, async (req
   }
 });
 
-// GET /api/absensi/consumption/points/:id — detail titik konsumsi (staff)
-router.get('/points/:id', authenticateAbsensi, requireAbsensiKoordinator, async (req, res) => {
+// GET /api/absensi/consumption/points/:id — detail titik konsumsi (admin)
+router.get('/points/:id', authenticateAbsensi, requireAbsensiAdmin, async (req, res) => {
   try {
     const id = parseInt(req.params.id, 10);
     const row = await absensiDb.prepare('SELECT * FROM absensi_consumption_points WHERE id = ?').get(id);
@@ -95,8 +94,8 @@ router.get('/points/:id', authenticateAbsensi, requireAbsensiKoordinator, async 
   }
 });
 
-// GET /api/absensi/consumption/points/:id/qr — barcode konsumsi (PNG data URL) untuk dicetak (staff)
-router.get('/points/:id/qr', authenticateAbsensi, requireAbsensiKoordinator, async (req, res) => {
+// GET /api/absensi/consumption/points/:id/qr — barcode konsumsi (PNG data URL) untuk dicetak (admin)
+router.get('/points/:id/qr', authenticateAbsensi, requireAbsensiAdmin, async (req, res) => {
   try {
     const id = parseInt(req.params.id, 10);
     const row = await absensiDb.prepare('SELECT * FROM absensi_consumption_points WHERE id = ?').get(id);
@@ -112,8 +111,8 @@ router.get('/points/:id/qr', authenticateAbsensi, requireAbsensiKoordinator, asy
   }
 });
 
-// POST /api/absensi/consumption/points — buat titik konsumsi (staff)
-router.post('/points', authenticateAbsensi, requireAbsensiKoordinator, async (req, res) => {
+// POST /api/absensi/consumption/points — buat titik konsumsi (admin)
+router.post('/points', authenticateAbsensi, requireAbsensiAdmin, async (req, res) => {
   try {
     const name = clean(req.body?.name, 150);
     if (!name) return res.status(400).json({ success: false, message: 'Nama titik konsumsi wajib diisi' });
@@ -141,8 +140,8 @@ router.post('/points', authenticateAbsensi, requireAbsensiKoordinator, async (re
   }
 });
 
-// PUT /api/absensi/consumption/points/:id — ubah titik konsumsi (staff)
-router.put('/points/:id', authenticateAbsensi, requireAbsensiKoordinator, async (req, res) => {
+// PUT /api/absensi/consumption/points/:id — ubah titik konsumsi (admin)
+router.put('/points/:id', authenticateAbsensi, requireAbsensiAdmin, async (req, res) => {
   try {
     const id = parseInt(req.params.id, 10);
     const existing = await absensiDb.prepare('SELECT * FROM absensi_consumption_points WHERE id = ?').get(id);
@@ -161,8 +160,8 @@ router.put('/points/:id', authenticateAbsensi, requireAbsensiKoordinator, async 
   }
 });
 
-// POST /api/absensi/consumption/points/:id/toggle — buka/tutup titik konsumsi (staff)
-router.post('/points/:id/toggle', authenticateAbsensi, requireAbsensiKoordinator, async (req, res) => {
+// POST /api/absensi/consumption/points/:id/toggle — buka/tutup titik konsumsi (admin)
+router.post('/points/:id/toggle', authenticateAbsensi, requireAbsensiAdmin, async (req, res) => {
   try {
     const id = parseInt(req.params.id, 10);
     const existing = await absensiDb.prepare('SELECT * FROM absensi_consumption_points WHERE id = ?').get(id);
@@ -215,11 +214,11 @@ router.delete('/points/:id', authenticateAbsensi, requireAbsensiAdmin, async (re
 
 /**
  * POST /api/absensi/consumption/scan
- * Body: { point_code }
+ * Body: { point_code, pax? }
  * KETAT: hanya anggota dengan status kehadiran 'hadir' pada form absensi
- * terbaru yang boleh scan. Pengecualian: baris izin khusus dari admin/
- * koordinator (absensi_consumption_allowances) per titik per user.
- * Satu anggota hanya boleh mengambil SEKALI per titik konsumsi.
+ * terbaru yang boleh scan. Pengecualian: baris izin khusus dari admin
+ * (absensi_consumption_allowances) per titik per user.
+ * Bisa multiple pax (default 1) untuk rekap konsumsi banyak orang sekaligus.
  */
 router.post('/scan', authenticateAbsensi, async (req, res) => {
   try {
@@ -242,19 +241,11 @@ router.post('/scan', authenticateAbsensi, async (req, res) => {
       return res.status(403).json({ success: false, status: 'user_inactive', message: 'Akun Anda dinonaktifkan' });
     }
 
-    // Cegah dobel ambil di titik yang sama
-    const already = await absensiDb.prepare('SELECT id FROM absensi_consumption_logs WHERE point_id = ? AND user_id = ?')
-      .get(point.id, user.id);
-    if (already) {
-      return res.status(400).json({
-        success: false,
-        status: 'already_taken',
-        message: `Kamu sudah mengambil konsumsi di "${point.name}"`,
-      });
-    }
+    // Pax: jumlah konsumsi yang diambil (default 1, maksimal 50)
+    const pax = Math.min(Math.max(parseInt(req.body?.pax, 10) || 1, 1), 50);
 
     // KETAT: cek kehadiran pada form absensi terbaru — wajib 'hadir',
-    // kecuali ada izin khusus dari admin/koordinator untuk titik ini.
+    // kecuali ada izin khusus dari admin untuk titik ini.
     const att = await resolveAttendance(user.id);
     let viaAllowance = false;
     if (att.status !== 'hadir') {
@@ -277,19 +268,20 @@ router.post('/scan', authenticateAbsensi, async (req, res) => {
     const now = wibStamp(new Date());
     await absensiDb.prepare(`
       INSERT INTO absensi_consumption_logs
-        (point_id, user_id, method, attendance_status, recorded_by, scanned_at, scan_date, scanned_at_display, note, created_at)
-      VALUES (?, ?, 'scan', ?, ?, ?, ?, ?, ?, ?)
-    `).run(point.id, user.id, att.status, req.absensiUser.id, now.datetime, now.date, now.display, viaAllowance ? 'izin khusus admin' : null, now.datetime);
+        (point_id, user_id, pax, method, attendance_status, recorded_by, scanned_at, scan_date, scanned_at_display, note, created_at)
+      VALUES (?, ?, ?, 'scan', ?, ?, ?, ?, ?, ?, ?)
+    `).run(point.id, user.id, pax, att.status, req.absensiUser.id, now.datetime, now.date, now.display, viaAllowance ? 'izin khusus admin' : null, now.datetime);
 
     res.json({
       success: true,
       status: 'success',
-      message: `Konsumsi berhasil diambil di "${point.name}"`,
+      message: `Konsumsi ${pax} pax berhasil diambil di "${point.name}"`,
       data: {
         full_name: user.full_name,
         username: user.username,
         member_type: user.member_type,
         point_name: point.name,
+        pax,
         attendance_status: att.status,
         via_allowance: viaAllowance,
         form_title: att.form_title,
@@ -312,7 +304,7 @@ router.post('/scan', authenticateAbsensi, async (req, res) => {
  * untuk seorang anggota (mis. yang tidak sempat scan / tidak hadir tapi boleh ambil).
  * Body: { point_id, user_id, note }
  */
-router.post('/manual', authenticateAbsensi, requireAbsensiKoordinator, async (req, res) => {
+router.post('/manual', authenticateAbsensi, requireAbsensiAdmin, async (req, res) => {
   try {
     const pointId = parseInt(req.body?.point_id, 10);
     const userId = parseInt(req.body?.user_id, 10);
@@ -333,17 +325,19 @@ router.post('/manual', authenticateAbsensi, requireAbsensiKoordinator, async (re
     }
 
     const att = await resolveAttendance(userId);
+    // Pax: jumlah konsumsi yang diambil (default 1, maksimal 50)
+    const pax = Math.min(Math.max(parseInt(req.body?.pax, 10) || 1, 1), 50);
     const now = wibStamp(new Date());
     await absensiDb.prepare(`
       INSERT INTO absensi_consumption_logs
-        (point_id, user_id, method, attendance_status, recorded_by, scanned_at, scan_date, scanned_at_display, note, created_at)
-      VALUES (?, ?, 'manual', ?, ?, ?, ?, ?, ?, ?)
-    `).run(pointId, userId, att.status, req.absensiUser.id, now.datetime, now.date, now.display, note, now.datetime);
+        (point_id, user_id, pax, method, attendance_status, recorded_by, scanned_at, scan_date, scanned_at_display, note, created_at)
+      VALUES (?, ?, ?, 'manual', ?, ?, ?, ?, ?, ?, ?)
+    `).run(pointId, userId, pax, att.status, req.absensiUser.id, now.datetime, now.date, now.display, note, now.datetime);
 
     res.status(201).json({
       success: true,
-      message: `Pengambilan untuk ${user.full_name} dicatat manual di "${point.name}"`,
-      data: { point_id: pointId, user_id: userId, method: 'manual', attendance_status: att.status, scanned_at: now.datetime },
+      message: `Pengambilan ${pax} pax untuk ${user.full_name} dicatat manual di "${point.name}"`,
+      data: { point_id: pointId, user_id: userId, pax, method: 'manual', attendance_status: att.status, scanned_at: now.datetime },
     });
   } catch (err) {
     console.error('[ABSENSI] consumption manual error:', err);
@@ -353,9 +347,9 @@ router.post('/manual', authenticateAbsensi, requireAbsensiKoordinator, async (re
 
 /**
  * GET /api/absensi/consumption/allowances?point_id=
- * Daftar izin khusus (staff): user yang boleh scan meski tidak hadir.
+ * Daftar izin khusus (admin): user yang boleh scan meski tidak hadir.
  */
-router.get('/allowances', authenticateAbsensi, requireAbsensiKoordinator, async (req, res) => {
+router.get('/allowances', authenticateAbsensi, requireAbsensiAdmin, async (req, res) => {
   try {
     const pointId = req.query.point_id ? parseInt(req.query.point_id, 10) : null;
     const rows = pointId
@@ -388,10 +382,10 @@ router.get('/allowances', authenticateAbsensi, requireAbsensiKoordinator, async 
 });
 
 /**
- * POST /api/absensi/consumption/allowances — beri izin khusus (staff).
+ * POST /api/absensi/consumption/allowances — beri izin khusus (admin).
  * Body: { point_id, user_id, note } — user ini boleh SCAN meski tidak hadir.
  */
-router.post('/allowances', authenticateAbsensi, requireAbsensiKoordinator, async (req, res) => {
+router.post('/allowances', authenticateAbsensi, requireAbsensiAdmin, async (req, res) => {
   try {
     const pointId = parseInt(req.body?.point_id, 10);
     const userId = parseInt(req.body?.user_id, 10);
@@ -423,8 +417,8 @@ router.post('/allowances', authenticateAbsensi, requireAbsensiKoordinator, async
   }
 });
 
-// DELETE /api/absensi/consumption/allowances/:id — cabut izin khusus (staff)
-router.delete('/allowances/:id', authenticateAbsensi, requireAbsensiKoordinator, async (req, res) => {
+// DELETE /api/absensi/consumption/allowances/:id — cabut izin khusus (admin)
+router.delete('/allowances/:id', authenticateAbsensi, requireAbsensiAdmin, async (req, res) => {
   try {
     const id = parseInt(req.params.id, 10);
     const existing = await absensiDb.prepare('SELECT id FROM absensi_consumption_allowances WHERE id = ?').get(id);
@@ -439,9 +433,9 @@ router.delete('/allowances/:id', authenticateAbsensi, requireAbsensiKoordinator,
 
 /**
  * GET /api/absensi/consumption/logs?point_id=
- * Daftar pengambilan (staff). Bisa difilter per titik konsumsi.
+ * Daftar pengambilan (admin). Bisa difilter per titik konsumsi.
  */
-router.get('/logs', authenticateAbsensi, requireAbsensiKoordinator, async (req, res) => {
+router.get('/logs', authenticateAbsensi, requireAbsensiAdmin, async (req, res) => {
   try {
     const pointId = req.query.point_id ? parseInt(req.query.point_id, 10) : null;
     const rows = pointId
@@ -478,8 +472,8 @@ router.get('/logs', authenticateAbsensi, requireAbsensiKoordinator, async (req, 
   }
 });
 
-// DELETE /api/absensi/consumption/logs/:id — hapus 1 catatan pengambilan (staff, koreksi)
-router.delete('/logs/:id', authenticateAbsensi, requireAbsensiKoordinator, async (req, res) => {
+// DELETE /api/absensi/consumption/logs/:id — hapus 1 catatan pengambilan (admin)
+router.delete('/logs/:id', authenticateAbsensi, requireAbsensiAdmin, async (req, res) => {
   try {
     const id = parseInt(req.params.id, 10);
     const existing = await absensiDb.prepare('SELECT id FROM absensi_consumption_logs WHERE id = ?').get(id);

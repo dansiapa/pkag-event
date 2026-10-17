@@ -13,7 +13,7 @@
  */
 
 export const ABSENSI_SCHEMA = `
--- Pengguna aplikasi absensi (admin, koordinator, anggota)
+-- Pengguna aplikasi absensi (admin, anggota)
 CREATE TABLE IF NOT EXISTS absensi_users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     username TEXT UNIQUE NOT NULL COLLATE NOCASE,
@@ -21,7 +21,7 @@ CREATE TABLE IF NOT EXISTS absensi_users (
     full_name TEXT NOT NULL,
     email TEXT,
     phone TEXT,
-    role TEXT NOT NULL DEFAULT 'anggota',
+    role TEXT NOT NULL DEFAULT 'anggota' CHECK(role IN ('admin', 'anggota')),
     member_type TEXT,
     division TEXT,
     company TEXT,
@@ -119,8 +119,11 @@ CREATE TABLE IF NOT EXISTS absensi_settings (
     updated_at TEXT
 );
 
--- Form absensi (dibuat admin/koordinator): judul + jadwal, status buka/tutup.
+-- Form absensi (dibuat admin): judul + jadwal, status buka/tutup.
 -- Satu form absensi = satu agenda/pertemuan yang kehadirannya dikonfirmasi anggota.
+-- generate_consumption_barcode = 1 berarti admin ingin langsung membuatkan
+-- barcode konsumsi untuk form ini, sehingga peserta yang konfirmasi 'hadir'
+-- dapat scan barcode konsumsi pada hari H.
 CREATE TABLE IF NOT EXISTS absensi_attendance_forms (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     title TEXT NOT NULL,
@@ -129,6 +132,7 @@ CREATE TABLE IF NOT EXISTS absensi_attendance_forms (
     open_at TEXT,
     close_at TEXT,
     is_active INTEGER DEFAULT 1,
+    generate_consumption_barcode INTEGER DEFAULT 0,
     created_by INTEGER,
     created_at TEXT,
     updated_at TEXT
@@ -181,6 +185,8 @@ CREATE TABLE IF NOT EXISTS absensi_consumption_logs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     point_id INTEGER NOT NULL,
     user_id INTEGER NOT NULL,
+    -- Jumlah pax konsumsi yang diambil (default 1)
+    pax INTEGER DEFAULT 1,
     -- 'scan' (swalayan) atau 'manual' (diinput admin)
     method TEXT DEFAULT 'scan',
     --Snapshot status kehadiran saat pengambilan (audit)
@@ -212,8 +218,8 @@ CREATE INDEX IF NOT EXISTS idx_absensi_scanlogs_date ON absensi_scan_logs(scan_d
 CREATE INDEX IF NOT EXISTS idx_absensi_sessions_sid ON absensi_sessions(session_id);
 `;
 
-// Role yang valid pada modul absensi
-export const ABSENSI_ROLES = ['admin', 'koordinator', 'anggota'];
+// Role yang valid pada modul absensi (hanya admin dan anggota)
+export const ABSENSI_ROLES = ['admin', 'anggota'];
 // Jenis anggota: Talent, Panitia & Talent, Panitia
 export const MEMBER_TYPES = ['talent', 'panitia_talent', 'panitia'];
 // Mode scan titik absensi

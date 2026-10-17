@@ -59,8 +59,8 @@ router.get('/', authenticateAbsensi, requireAbsensiAdmin, async (req, res) => {
 });
 
 /**
- * POST /api/absensi/users — buat akun baru (admin / koordinator / anggota).
- * Admin dapat membuat akun koordinator di sini.
+ * POST /api/absensi/users — buat akun baru (admin / anggota).
+ * Admin dapat membuat akun anggota di sini.
  */
 router.post('/', authenticateAbsensi, requireAbsensiAdmin, async (req, res) => {
   try {
@@ -77,7 +77,7 @@ router.post('/', authenticateAbsensi, requireAbsensiAdmin, async (req, res) => {
       return res.status(400).json({ success: false, message: 'Nama lengkap wajib diisi' });
     }
     if (!isAbsensiRole(role)) {
-      return res.status(400).json({ success: false, message: 'Peran tidak valid (admin / koordinator / anggota)' });
+      return res.status(400).json({ success: false, message: 'Peran tidak valid (admin / anggota)' });
     }
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       return res.status(400).json({ success: false, message: 'Format email tidak valid' });

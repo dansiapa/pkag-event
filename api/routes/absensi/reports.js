@@ -323,8 +323,10 @@ router.get('/consumption/overview', authenticateAbsensi, requireAbsensiKoordinat
       : await absensiDb.prepare('SELECT * FROM absensi_consumption_points ORDER BY is_active DESC, id DESC').all();
 
     const rows = [];
+    let totalPax = 0;
     for (const p of points) {
       const taken = await absensiDb.prepare('SELECT COUNT(*) AS n FROM absensi_consumption_logs WHERE point_id = ?').get(p.id);
+      const paxRow = await absensiDb.prepare('SELECT COALESCE(SUM(pax), 0) AS total_pax FROM absensi_consumption_logs WHERE point_id = ?').get(p.id);
       const last = await absensiDb.prepare('SELECT MAX(scanned_at) AS t FROM absensi_consumption_logs WHERE point_id = ?').get(p.id);
       rows.push({
         id: p.id,
@@ -333,14 +335,16 @@ router.get('/consumption/overview', authenticateAbsensi, requireAbsensiKoordinat
         description: p.description,
         is_active: Number(p.is_active) ? 1 : 0,
         taken_count: Number(taken?.n || 0),
+        total_pax: Number(paxRow?.total_pax || 0),
         last_taken: last?.t || null,
       });
+      totalPax += Number(paxRow?.total_pax || 0);
     }
 
     const totalTaken = rows.reduce((a, r) => a + r.taken_count, 0);
     res.json({
       success: true,
-      data: { points: rows, total_points: rows.length, total_taken: totalTaken },
+      data: { points: rows, total_points: rows.length, total_taken: totalTaken, total_pax: totalPax },
       server_time: wibStamp(),
     });
   } catch (err) {
@@ -382,7 +386,7 @@ router.get('/consumption/export', authenticateAbsensi, requireAbsensiKoordinator
       '',
       csvRow([
         'Tanggal (WIB)', 'Jam (WIB)', 'Nama', 'Username', 'Jenis Anggota', 'Divisi',
-        'Perusahaan', 'Kode Barcode', 'Titik Konsumsi', 'Metode', 'Status Absensi',
+        'Perusahaan', 'Kode Barcode', 'Titik Konsumsi', 'Pax', 'Metode', 'Status Absensi',
       ]),
       ...rows.map((r) => csvRow([
         r.scan_date || (r.scanned_at ? String(r.scanned_at).slice(0, 10) : '-'),
@@ -394,6 +398,7 @@ router.get('/consumption/export', authenticateAbsensi, requireAbsensiKoordinator
         r.company || '-',
         r.point_code,
         r.point_name,
+        r.pax || 1,
         r.method === 'manual' ? 'Manual' : 'Scan',
         r.attendance_status === 'hadir' ? 'Hadir' : r.attendance_status === 'tidak_hadir' ? 'Tidak Hadir' : '-',
       ])),

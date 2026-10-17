@@ -19,7 +19,7 @@ export default function AbsensiAttendanceForms() {
   const [detail, setDetail] = useState(null); // { form, responses }
   const [detailLoading, setDetailLoading] = useState(false);
 
-  const emptyDraft = { title: '', description: '', open_at: '', close_at: '', is_active: true };
+  const emptyDraft = { title: '', description: '', open_at: '', close_at: '', is_active: true, generate_consumption_barcode: false };
   const [draft, setDraft] = useState(emptyDraft);
 
   const fetchForms = useCallback(async (silent = false) => {
@@ -63,6 +63,7 @@ export default function AbsensiAttendanceForms() {
         open_at: draft.open_at ? draft.open_at.replace('T', ' ') + ':00' : null,
         close_at: draft.close_at ? draft.close_at.replace('T', ' ') + ':00' : null,
         is_active: draft.is_active,
+        generate_consumption_barcode: draft.generate_consumption_barcode ? 1 : 0,
       });
       toast.success('Form absensi dibuat');
       setShowCreate(false);
@@ -213,6 +214,10 @@ export default function AbsensiAttendanceForms() {
           <label className="flex items-center gap-2 text-sm text-gray-700">
             <input type="checkbox" checked={draft.is_active} onChange={(e) => setDraft({ ...draft, is_active: e.target.checked })} />
             Aktifkan form sekarang
+          </label>
+          <label className="flex items-center gap-2 text-sm text-gray-700 mt-2">
+            <input type="checkbox" checked={draft.generate_consumption_barcode} onChange={(e) => setDraft({ ...draft, generate_consumption_barcode: e.target.checked })} />
+            Langsung buatkan barcode konsumsi untuk form ini (peserta yang Hadir bisa scan konsumsi)
           </label>
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" variant="secondary" onClick={() => setShowCreate(false)}>Batal</Button>
