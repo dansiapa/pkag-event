@@ -3,12 +3,13 @@ import { useNavigate } from 'react-router-dom';
 import { Card, Button, Modal, Input, Textarea, Loading, toast } from '../../components/ui';
 import {
   FileTextIcon, PlusIcon, TrashIcon, RefreshIcon, CheckCircleIcon,
-  XCircleIcon, CopyIcon, BarChartIcon, ExternalLinkIcon,
+  XCircleIcon, CopyIcon, BarChartIcon, ExternalLinkIcon, QrCodeIcon, DownloadIcon,
 } from '../../components/icons';
 import absensiApi from '../../utils/absensiApi';
 import { formatWib } from '../../utils/wib';
 
-// Halaman staff: kelola Form Absensi (buat, buka/tutup, lihat rekap, reset jawaban).
+// Halaman staff: kelola Form Absensi (buat, buka/tutup, lihat rekap, reset jawaban,
+// dan cetak barcode konsumsi yang dibuat otomatis bersama form).
 export default function AbsensiAttendanceForms() {
   const navigate = useNavigate();
   const [forms, setForms] = useState([]);
@@ -18,6 +19,10 @@ export default function AbsensiAttendanceForms() {
   const [saving, setSaving] = useState(false);
   const [detail, setDetail] = useState(null); // { form, responses }
   const [detailLoading, setDetailLoading] = useState(false);
+  // Modal barcode konsumsi milik 1 form (mengambil QR dari API)
+  const [qrOpen, setQrOpen] = useState(false);
+  const [qrData, setQrData] = useState(null); // { form, point, qr_image }
+  const [qrLoading, setQrLoading] = useState(false);
 
   const emptyDraft = { title: '', description: '', open_at: '', close_at: '', is_active: true, generate_consumption_barcode: false };
   const [draft, setDraft] = useState(emptyDraft);
@@ -57,7 +62,7 @@ export default function AbsensiAttendanceForms() {
     if (!draft.title.trim()) { toast.error('Judul form wajib diisi'); return; }
     setSaving(true);
     try {
-      await absensiApi.post('/attendance-forms', {
+      const res = await absensiApi.post('/attendance-forms', {
         title: draft.title.trim(),
         description: draft.description.trim() || null,
         open_at: draft.open_at ? draft.open_at.replace('T', ' ') + ':00' : null,
@@ -65,14 +70,45 @@ export default function AbsensiAttendanceForms() {
         is_active: draft.is_active,
         generate_consumption_barcode: draft.generate_consumption_barcode ? 1 : 0,
       });
-      toast.success('Form absensi dibuat');
+      const created = res.data?.data;
+      toast.success(res.data?.message || 'Form absensi dibuat');
       setShowCreate(false);
       setDraft(emptyDraft);
-      fetchForms(true);
+      await fetchForms(true);
+      // Langsung buka barcode bila tadi dicentang → admin tinggal cetak
+      if (draft.generate_consumption_barcode && created?.consumption_point) {
+        openQr(created);
+      }
     } catch (err) {
       toast.error(err.response?.data?.message || 'Gagal membuat form');
     } finally {
       setSaving(false);
+    }
+  };
+
+  /** Buka modal barcode konsumsi milik sebuah form (ambil QR terbaru). */
+  const openQr = async (form) => {
+    if (!form?.consumption_point) {
+      toast.error('Form ini tidak punya barcode konsumsi. Edit form & centang "Langsung buatkan barcode".');
+      return;
+    }
+    setQrOpen(true);
+    setQrLoading(true);
+    setQrData({ form, point: form.consumption_point, qr_image: form.qr_image || null });
+    try {
+      const res = await absensiApi.get(`/consumption/points/${form.consumption_point.id}/qr`);
+      setQrData({
+        form,
+        point: res.data?.data?.point || form.consumption_point,
+        qr_image: res.data?.data?.qr_image || form.qr_image || null,
+      });
+    } catch (err) {
+      // Pertahankan qr_image dari response list bila endpoint QR gagal
+      if (!form.qr_image) {
+        toast.error(err.response?.data?.message || 'Gagal memuat gambar barcode');
+      }
+    } finally {
+      setQrLoading(false);
     }
   };
 
@@ -176,6 +212,28 @@ export default function AbsensiAttendanceForms() {
                 <p>Buka: {f.open_at ? formatWib(f.open_at, 'full') : '—'}</p>
                 <p>Tutup: {f.close_at ? formatWib(f.close_at, 'full') : '—'}</p>
               </div>
+
+              {/* Barcode konsumsi otomatis — satu form satu titik (jika dicentang) */}
+              {f.consumption_point ? (
+                <div className="mt-3 p-2.5 bg-indigo-50 border border-indigo-200 rounded-lg flex items-center gap-3">
+                  <div className="w-10 h-10 bg-white border border-indigo-200 rounded flex items-center justify-center flex-shrink-0">
+                    <QrCodeIcon className="w-6 h-6 text-indigo-600" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[11px] font-semibold text-indigo-800">Barcode Konsumsi (otomatis)</p>
+                    <p className="text-xs text-indigo-700 font-mono truncate">{f.consumption_point.code}</p>
+                    <p className="text-[10px] text-indigo-500 truncate">{f.consumption_point.name}</p>
+                  </div>
+                  <Button size="sm" variant="secondary" onClick={() => openQr(f)}>
+                    <QrCodeIcon className="w-4 h-4 mr-1" />Lihat
+                  </Button>
+                </div>
+              ) : (
+                <div className="mt-3 p-2 bg-gray-50 border border-gray-200 rounded-lg flex items-center gap-2">
+                  <QrCodeIcon className="w-4 h-4 text-gray-400" />
+                  <p className="text-[11px] text-gray-500">Belum ada barcode — edit form & centang "Langsung buatkan barcode"</p>
+                </div>
+              )}
 
               <div className="mt-4 flex flex-wrap gap-2">
                 <Button size="sm" onClick={() => openDetail(f.id)}><BarChartIcon className="w-4 h-4 mr-1" />Rekap</Button>
@@ -282,6 +340,71 @@ export default function AbsensiAttendanceForms() {
                 </table>
               </div>
             )}
+          </div>
+        )}
+      </Modal>
+
+      {/* Modal barcode konsumsi — QR dari API, siap dicetak */}
+      <Modal isOpen={qrOpen} onClose={() => setQrOpen(false)} title={qrData?.form ? `Barcode Konsumsi: ${qrData.form.title}` : 'Barcode Konsumsi'} size="lg">
+        {qrLoading ? (
+          <div className="flex justify-center py-10"><Loading /></div>
+        ) : !qrData ? (
+          <p className="text-center text-sm text-gray-500 py-6">Barcode tidak tersedia.</p>
+        ) : (
+          <div className="text-center">
+            {qrData.qr_image ? (
+              <img
+                src={qrData.qr_image}
+                alt={`Barcode konsumsi ${qrData.point?.code || ''}`}
+                className="w-72 h-72 mx-auto border border-gray-200 rounded-lg bg-white"
+              />
+            ) : (
+              <div className="w-72 h-72 mx-auto border-2 border-dashed border-gray-300 rounded-lg flex flex-col items-center justify-center bg-gray-50">
+                <QrCodeIcon className="w-16 h-16 text-gray-300 mb-2" />
+                <p className="text-sm text-gray-500">Gambar barcode tidak tersedia</p>
+                <p className="text-xs text-gray-400">Kode tetap dapat dipakai:</p>
+                <p className="text-lg font-mono font-bold text-gray-800">{qrData.point?.code}</p>
+              </div>
+            )}
+
+            <div className="mt-4 space-y-1">
+              <p className="text-lg font-mono font-bold text-gray-900">{qrData.point?.code}</p>
+              <p className="text-sm text-gray-600">{qrData.point?.name}</p>
+              <p className="text-xs text-gray-400">Cetak & tempel di lokasi pengambilan konsumsi</p>
+              {qrData.point?.created_at && (
+                <p className="text-[11px] text-gray-400">Dibuat: {formatWib(qrData.point.created_at, 'full')}</p>
+              )}
+            </div>
+
+            <div className="mt-5 flex flex-wrap justify-center gap-2">
+              <Button
+                size="sm"
+                onClick={() => {
+                  const w = window.open('', '_blank', 'width=480,height=640');
+                  if (!w) { toast.error('Popup diblokir browser — izinkan popup untuk cetak'); return; }
+                  w.document.write(`<!doctype html><html><head><title>Cetak Barcode — ${qrData.point?.code || ''}</title><style>body{font-family:sans-serif;text-align:center;padding:24px}img{width:320px;height:320px}h1{font-size:16px}p{margin:4px 0}</style></head><body><h1>${qrData.form?.title || ''}</h1><img src="${qrData.qr_image || ''}" alt="QR" /><p style="font-size:22px;font-weight:bold">${qrData.point?.code || ''}</p><p>${qrData.point?.name || ''}</p></body></html>`);
+                  w.document.close();
+                  w.focus();
+                  setTimeout(() => { w.print(); }, 350);
+                }}
+                disabled={!qrData.qr_image}
+              >
+                <DownloadIcon className="w-4 h-4 mr-1" />Cetak
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => {
+                  const a = document.createElement('a');
+                  a.href = qrData.qr_image;
+                  a.download = `barcode-konsumsi-${qrData.point?.code || 'form'}.png`;
+                  a.click();
+                }}
+                disabled={!qrData.qr_image}
+              >
+                <DownloadIcon className="w-4 h-4 mr-1" />Unduh PNG
+              </Button>
+            </div>
           </div>
         )}
       </Modal>

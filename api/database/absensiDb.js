@@ -149,6 +149,7 @@ export async function initAbsensiDatabase() {
       'ALTER TABLE absensi_users ADD COLUMN company TEXT',
       'ALTER TABLE absensi_users ADD COLUMN phone TEXT',
       'ALTER TABLE absensi_attendance_forms ADD COLUMN generate_consumption_barcode INTEGER DEFAULT 0',
+      'ALTER TABLE absensi_attendance_forms ADD COLUMN consumption_point_id INTEGER',
       'ALTER TABLE absensi_records ADD COLUMN scan_count INTEGER DEFAULT 1',
       'ALTER TABLE absensi_records ADD COLUMN device_info TEXT',
       'ALTER TABLE absensi_points ADD COLUMN valid_from TEXT',

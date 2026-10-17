@@ -52,10 +52,30 @@ async function pointTakenCount(pointId) {
 
 /**
  * Tentukan status kehadiran anggota pada form absensi yang relevan.
- * Prioritas: form AKTIF terbaru yang sudah diisi user. Return:
- *   { status: 'hadir' | 'tidak_hadir' | 'none', form_id, form_title }
+ * Prioritas:
+ *  1. Jika titik konsumsi dimiliki 1 form (consumption_point_id) → pakai form
+ *     ITU (barcode & form harus satu paket).
+ *  2. Fallback: form AKTIF terbaru yang sudah diisi user.
+ * Return: { status: 'hadir' | 'tidak_hadir' | 'none', form_id, form_title }
  */
-async function resolveAttendance(userId) {
+async function resolveAttendance(userId, pointId = null) {
+  if (pointId) {
+    const owned = await absensiDb.prepare(`
+      SELECT f.id AS form_id, f.title AS form_title, fr.attendance_status
+      FROM absensi_attendance_forms f
+      LEFT JOIN absensi_form_responses fr ON fr.form_id = f.id AND fr.user_id = ?
+      WHERE f.consumption_point_id = ?
+      ORDER BY f.id DESC
+      LIMIT 1
+    `).get(userId, pointId);
+    if (owned) {
+      return {
+        status: owned.attendance_status || 'none',
+        form_id: owned.form_id,
+        form_title: owned.form_title,
+      };
+    }
+  }
   const row = await absensiDb.prepare(`
     SELECT f.id AS form_id, f.title AS form_title, fr.attendance_status
     FROM absensi_form_responses fr
@@ -244,9 +264,10 @@ router.post('/scan', authenticateAbsensi, async (req, res) => {
     // Pax: jumlah konsumsi yang diambil (default 1, maksimal 50)
     const pax = Math.min(Math.max(parseInt(req.body?.pax, 10) || 1, 1), 50);
 
-    // KETAT: cek kehadiran pada form absensi terbaru — wajib 'hadir',
-    // kecuali ada izin khusus dari admin untuk titik ini.
-    const att = await resolveAttendance(user.id);
+    // KETAT: cek kehadiran pada form yang MENYIMPAI barcode ini (fallback:
+    // form terbaru yang diisi user) — wajib 'hadir', kecuali ada izin khusus
+    // dari admin untuk titik ini.
+    const att = await resolveAttendance(user.id, point.id);
     let viaAllowance = false;
     if (att.status !== 'hadir') {
       const allow = await absensiDb.prepare(
@@ -324,7 +345,7 @@ router.post('/manual', authenticateAbsensi, requireAbsensiAdmin, async (req, res
       return res.status(400).json({ success: false, status: 'already_taken', message: 'Anggota sudah tercatat mengambil konsumsi di titik ini' });
     }
 
-    const att = await resolveAttendance(userId);
+    const att = await resolveAttendance(userId, pointId);
     // Pax: jumlah konsumsi yang diambil (default 1, maksimal 50)
     const pax = Math.min(Math.max(parseInt(req.body?.pax, 10) || 1, 1), 50);
     const now = wibStamp(new Date());

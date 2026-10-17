@@ -121,9 +121,10 @@ CREATE TABLE IF NOT EXISTS absensi_settings (
 
 -- Form absensi (dibuat admin): judul + jadwal, status buka/tutup.
 -- Satu form absensi = satu agenda/pertemuan yang kehadirannya dikonfirmasi anggota.
--- generate_consumption_barcode = 1 berarti admin ingin langsung membuatkan
--- barcode konsumsi untuk form ini, sehingga peserta yang konfirmasi 'hadir'
--- dapat scan barcode konsumsi pada hari H.
+-- generate_consumption_barcode = 1 berarti saat form dibuat sistem LANGSUNG
+-- membuat 1 titik konsumsi (barcode) dan menautkannya ke form via
+-- consumption_point_id — sehingga peserta yang konfirmasi 'hadir' tinggal
+-- scan barcode tersebut pada hari H tanpa admin perlu membuat titik lagi.
 CREATE TABLE IF NOT EXISTS absensi_attendance_forms (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     title TEXT NOT NULL,
@@ -133,10 +134,17 @@ CREATE TABLE IF NOT EXISTS absensi_attendance_forms (
     close_at TEXT,
     is_active INTEGER DEFAULT 1,
     generate_consumption_barcode INTEGER DEFAULT 0,
+    -- Titik konsumsi yang dibuat otomatis & terhubung ke form ini (nullable)
+    consumption_point_id INTEGER,
     created_by INTEGER,
     created_at TEXT,
     updated_at TEXT
 );
+
+-- Indeks lookup form dari titik konsumsi (dipakai saat scan agar status
+-- kehadiran dievaluasi terhadap form yang MENYIMPAN barcode tersebut).
+CREATE INDEX IF NOT EXISTS idx_absensi_att_forms_point
+    ON absensi_attendance_forms(consumption_point_id);
 
 -- Jawaban form absensi per anggota (1 baris per user per form; bisa di-reset admin).
 CREATE TABLE IF NOT EXISTS absensi_form_responses (

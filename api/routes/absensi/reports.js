@@ -328,6 +328,11 @@ router.get('/consumption/overview', authenticateAbsensi, requireAbsensiKoordinat
       const taken = await absensiDb.prepare('SELECT COUNT(*) AS n FROM absensi_consumption_logs WHERE point_id = ?').get(p.id);
       const paxRow = await absensiDb.prepare('SELECT COALESCE(SUM(pax), 0) AS total_pax FROM absensi_consumption_logs WHERE point_id = ?').get(p.id);
       const last = await absensiDb.prepare('SELECT MAX(scanned_at) AS t FROM absensi_consumption_logs WHERE point_id = ?').get(p.id);
+      // Form absensi yang memakai titik ini (barcode terhubung ke form)
+      const linkedForm = await absensiDb.prepare(`
+        SELECT id, title, is_active FROM absensi_attendance_forms
+        WHERE consumption_point_id = ? ORDER BY id DESC LIMIT 1
+      `).get(p.id);
       rows.push({
         id: p.id,
         code: p.code,
@@ -337,6 +342,7 @@ router.get('/consumption/overview', authenticateAbsensi, requireAbsensiKoordinat
         taken_count: Number(taken?.n || 0),
         total_pax: Number(paxRow?.total_pax || 0),
         last_taken: last?.t || null,
+        linked_form: linkedForm ? { id: linkedForm.id, title: linkedForm.title, is_active: Number(linkedForm.is_active) ? 1 : 0 } : null,
       });
       totalPax += Number(paxRow?.total_pax || 0);
     }
@@ -360,22 +366,26 @@ router.get('/consumption/export', authenticateAbsensi, requireAbsensiKoordinator
     const pointId = req.query.point_id ? parseInt(req.query.point_id, 10) : null;
     const rows = pointId
       ? await absensiDb.prepare(`
-          SELECT l.scanned_at, l.scan_date, l.method, l.attendance_status,
+          SELECT l.scanned_at, l.scan_date, l.method, l.attendance_status, l.pax,
                  p.code AS point_code, p.name AS point_name,
-                 u.full_name, u.username, u.division, u.company, u.member_type
+                 u.full_name, u.username, u.division, u.company, u.member_type,
+                 f.id AS form_id, f.title AS form_title
           FROM absensi_consumption_logs l
           JOIN absensi_consumption_points p ON p.id = l.point_id
           JOIN absensi_users u ON u.id = l.user_id
+          LEFT JOIN absensi_attendance_forms f ON f.consumption_point_id = p.id
           WHERE l.point_id = ?
           ORDER BY l.scanned_at ASC
         `).all(pointId)
       : await absensiDb.prepare(`
-          SELECT l.scanned_at, l.scan_date, l.method, l.attendance_status,
+          SELECT l.scanned_at, l.scan_date, l.method, l.attendance_status, l.pax,
                  p.code AS point_code, p.name AS point_name,
-                 u.full_name, u.username, u.division, u.company, u.member_type
+                 u.full_name, u.username, u.division, u.company, u.member_type,
+                 f.id AS form_id, f.title AS form_title
           FROM absensi_consumption_logs l
           JOIN absensi_consumption_points p ON p.id = l.point_id
           JOIN absensi_users u ON u.id = l.user_id
+          LEFT JOIN absensi_attendance_forms f ON f.consumption_point_id = p.id
           ORDER BY l.scanned_at ASC
         `).all();
 
@@ -387,6 +397,7 @@ router.get('/consumption/export', authenticateAbsensi, requireAbsensiKoordinator
       csvRow([
         'Tanggal (WIB)', 'Jam (WIB)', 'Nama', 'Username', 'Jenis Anggota', 'Divisi',
         'Perusahaan', 'Kode Barcode', 'Titik Konsumsi', 'Pax', 'Metode', 'Status Absensi',
+        'Form Absensi', 'ID Form',
       ]),
       ...rows.map((r) => csvRow([
         r.scan_date || (r.scanned_at ? String(r.scanned_at).slice(0, 10) : '-'),
@@ -401,6 +412,8 @@ router.get('/consumption/export', authenticateAbsensi, requireAbsensiKoordinator
         r.pax || 1,
         r.method === 'manual' ? 'Manual' : 'Scan',
         r.attendance_status === 'hadir' ? 'Hadir' : r.attendance_status === 'tidak_hadir' ? 'Tidak Hadir' : '-',
+        r.form_title || '-',
+        r.form_id || '-',
       ])),
     ];
     return sendCsv(res, `laporan-konsumsi-${pointId ? `titik-${pointId}` : 'semua'}.csv`, lines);

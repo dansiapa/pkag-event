@@ -18,6 +18,7 @@ import {
   requireAbsensiAdmin,
 } from '../../middleware/absensiAuth.js';
 import { wibStamp, wibPayload } from '../../utils/wib.js';
+import { generateConsumptionCode } from '../../database/absensiDb.js';
 
 const router = express.Router();
 
@@ -50,12 +51,78 @@ function decorateForm(row, extra = {}) {
     ...row,
     is_active: Number(row.is_active) ? 1 : 0,
     generate_consumption_barcode: Number(row.generate_consumption_barcode) ? 1 : 0,
+    consumption_point_id: row.consumption_point_id ?? null,
     created_at_wib: row.created_at ? wibPayload(row.created_at) : null,
     open_at_wib: row.open_at ? wibPayload(row.open_at) : null,
     close_at_wib: row.close_at ? wibPayload(row.close_at) : null,
     is_open: isFormOpen(row),
     ...extra,
   };
+}
+
+/**
+ * Buat titik konsumsi unik untuk satu form absensi + kaitkan ke form.
+ * Kode barcode dijaga unik (retry bila tabrakan). Mengembalikan row titik.
+ */
+async function createPointForForm(formId, title, creatorId, now) {
+  let code = generateConsumptionCode();
+  for (let i = 0; i < 25; i++) {
+    const dup = await absensiDb.prepare('SELECT id FROM absensi_consumption_points WHERE code = ?').get(code);
+    if (!dup) break;
+    code = generateConsumptionCode();
+  }
+  const pointName = `Konsumsi ${String(title || '').slice(0, 90)}`;
+  const ins = await absensiDb.prepare(`
+    INSERT INTO absensi_consumption_points (code, name, description, is_active, created_by, created_at, updated_at)
+    VALUES (?, ?, ?, 1, ?, ?, ?)
+  `).run(code, pointName, `Dibuat otomatis dari form absensi #${formId}`, creatorId, now.datetime, now.datetime);
+  const pointId = Number(ins.lastInsertRowid);
+  await absensiDb.prepare(
+    'UPDATE absensi_attendance_forms SET consumption_point_id = ?, updated_at = ? WHERE id = ?'
+  ).run(pointId, now.datetime, formId);
+  return absensiDb.prepare('SELECT * FROM absensi_consumption_points WHERE id = ?').get(pointId);
+}
+
+/** Ambil titik konsumsi yang terkait dengan form (bila ada). */
+async function loadPointOfForm(form) {
+  if (!form || !form.consumption_point_id) return null;
+  try {
+    return await absensiDb.prepare('SELECT * FROM absensi_consumption_points WHERE id = ?').get(form.consumption_point_id) || null;
+  } catch { return null; }
+}
+
+/** Bentuk ringkas titik konsumsi untuk modal detail form. */
+function decoratePointSummary(point) {
+  if (!point) return null;
+  return {
+    id: point.id,
+    code: point.code,
+    name: point.name,
+    description: point.description || null,
+    is_active: Number(point.is_active) ? 1 : 0,
+    created_at: point.created_at || null,
+  };
+}
+
+/**
+ * Lampirkan data titik konsumsi (code + QR data URL) ke sebuah form response.
+ * Sumber kebenaran: kolom `consumption_point_id` pada form (satu form satu
+ * titik). Bila form tidak punya titik → `consumption_point` dan `qr_image`
+ * = null (frontend menampilkan "belum ada barcode", bukan barcode salah).
+ */
+async function attachPointToForm(form, extra = {}) {
+  const point = await loadPointOfForm(form);
+  const consumption_point = point
+    ? { id: point.id, code: point.code, name: point.name, is_active: Number(point.is_active) ? 1 : 0 }
+    : null;
+  let qr_image = null;
+  if (consumption_point) {
+    try {
+      const { generateQRDataURL } = await import('../../utils/qr.js');
+      qr_image = await generateQRDataURL(consumption_point.code);
+    } catch { qr_image = null; }
+  }
+  return { ...extra, consumption_point, qr_image };
 }
 
 /** Hitung ringkasan kehadiran untuk satu form. */
@@ -81,7 +148,7 @@ router.get('/', authenticateAbsensi, requireAbsensiAdmin, async (req, res) => {
       SELECT * FROM absensi_attendance_forms ORDER BY is_active DESC, id DESC
     `).all();
     const out = [];
-    for (const r of rows) out.push(decorateForm(r, { summary: await formSummary(r.id) }));
+    for (const r of rows) out.push(decorateForm(r, await attachPointToForm(r, { summary: await formSummary(r.id) })));
     res.json({ success: true, data: out, server_time: wibStamp() });
   } catch (err) {
     console.error('[ABSENSI] attendance-forms list error:', err);
@@ -101,11 +168,11 @@ router.get('/active', authenticateAbsensi, async (req, res) => {
       const mine = await absensiDb.prepare(
         'SELECT attendance_status, note, submitted_at FROM absensi_form_responses WHERE form_id = ? AND user_id = ?'
       ).get(f.id, req.absensiUser.id);
-      out.push(decorateForm(f, {
+      out.push(decorateForm(f, await attachPointToForm(f, {
         my_response: mine
           ? { attendance_status: mine.attendance_status, note: mine.note, submitted_at: mine.submitted_at }
           : null,
-      }));
+      })));
     }
     res.json({ success: true, data: out, server_time: wibStamp() });
   } catch (err) {
@@ -120,6 +187,7 @@ router.get('/:id', authenticateAbsensi, requireAbsensiAdmin, async (req, res) =>
     const id = parseInt(req.params.id, 10);
     const form = await absensiDb.prepare('SELECT * FROM absensi_attendance_forms WHERE id = ?').get(id);
     if (!form) return res.status(404).json({ success: false, message: 'Form absensi tidak ditemukan' });
+    const point = await loadPointOfForm(form);
     const responses = await absensiDb.prepare(`
       SELECT fr.id, fr.user_id, fr.attendance_status, fr.note, fr.submitted_at, fr.updated_at,
              u.full_name, u.username, u.division, u.company, u.member_type
@@ -130,7 +198,10 @@ router.get('/:id', authenticateAbsensi, requireAbsensiAdmin, async (req, res) =>
     `).all(id);
     res.json({
       success: true,
-      data: { form: decorateForm(form, { summary: await formSummary(id) }), responses },
+      data: {
+        form: decorateForm(form, await attachPointToForm(form, { summary: await formSummary(id), point_detail: point ? decoratePointSummary(point) : null })),
+        responses,
+      },
       server_time: wibStamp(),
     });
   } catch (err) {
@@ -162,8 +233,21 @@ router.post('/', authenticateAbsensi, requireAbsensiAdmin, async (req, res) => {
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(title, description, open_at, close_at, is_active, generateConsumptionBarcode, req.absensiUser.id, now.datetime, now.datetime);
 
-    const created = await absensiDb.prepare('SELECT * FROM absensi_attendance_forms WHERE id = ?').get(result.lastInsertRowid);
-    res.status(201).json({ success: true, message: 'Form absensi dibuat', data: decorateForm(created) });
+    const formId = Number(result.lastInsertRowid);
+    let point = null;
+    if (generateConsumptionBarcode) {
+      // Ceklis "langsung buatkan barcode" → buat titik konsumsi & tautkan
+      point = await createPointForForm(formId, title, req.absensiUser.id, now);
+    }
+
+    const created = await absensiDb.prepare('SELECT * FROM absensi_attendance_forms WHERE id = ?').get(formId);
+    res.status(201).json({
+      success: true,
+      message: generateConsumptionBarcode
+        ? 'Form absensi dibuat + barcode konsumsi otomatis siap dicetak'
+        : 'Form absensi dibuat',
+      data: decorateForm(created, await attachPointToForm(created, { consumption_point_created: !!point })),
+    });
   } catch (err) {
     console.error('[ABSENSI] attendance-form create error:', err);
     res.status(500).json({ success: false, message: 'Gagal membuat form absensi' });
@@ -200,8 +284,20 @@ router.put('/:id', authenticateAbsensi, requireAbsensiAdmin, async (req, res) =>
       WHERE id = ?
     `).run(title, description, open_at, close_at, is_active, generateConsumptionBarcode, now.datetime, id);
 
+    let point = null;
+    if (generateConsumptionBarcode && !existing.consumption_point_id) {
+      // Dicentang saat edit → buat titik konsumsi & tautkan
+      point = await createPointForForm(id, title, req.absensiUser.id, now);
+    } else {
+      point = await loadPointOfForm({ consumption_point_id: existing.consumption_point_id });
+    }
+
     const updated = await absensiDb.prepare('SELECT * FROM absensi_attendance_forms WHERE id = ?').get(id);
-    res.json({ success: true, message: 'Form absensi diperbarui', data: decorateForm(updated) });
+    res.json({
+      success: true,
+      message: point ? 'Form absensi diperbarui + barcode konsumsi siap dicetak' : 'Form absensi diperbarui',
+      data: decorateForm(updated, await attachPointToForm(updated)),
+    });
   } catch (err) {
     console.error('[ABSENSI] attendance-form update error:', err);
     res.status(500).json({ success: false, message: 'Gagal memperbarui form absensi' });
@@ -304,13 +400,21 @@ router.post('/:id/reset/:userId', authenticateAbsensi, requireAbsensiAdmin, asyn
 router.delete('/:id', authenticateAbsensi, requireAbsensiAdmin, async (req, res) => {
   try {
     const id = parseInt(req.params.id, 10);
-    const existing = await absensiDb.prepare('SELECT id FROM absensi_attendance_forms WHERE id = ?').get(id);
+    const existing = await absensiDb.prepare('SELECT * FROM absensi_attendance_forms WHERE id = ?').get(id);
     if (!existing) return res.status(404).json({ success: false, message: 'Form absensi tidak ditemukan' });
-    await absensiDb.batch([
+    // Titik konsumsi yang dibuat otomatis untuk form ini ikut dihapus agar
+    // barcode lama tidak beredar setelah form dihapus.
+    const stmts = [
       { sql: 'DELETE FROM absensi_form_responses WHERE form_id = ?', args: [id] },
       { sql: 'DELETE FROM absensi_attendance_forms WHERE id = ?', args: [id] },
-    ]);
-    res.json({ success: true, message: 'Form absensi dan jawabannya dihapus' });
+    ];
+    if (existing.consumption_point_id) {
+      stmts.push({ sql: 'DELETE FROM absensi_consumption_logs WHERE point_id = ?', args: [existing.consumption_point_id] });
+      stmts.push({ sql: 'DELETE FROM absensi_consumption_allowances WHERE point_id = ?', args: [existing.consumption_point_id] });
+      stmts.push({ sql: 'DELETE FROM absensi_consumption_points WHERE id = ?', args: [existing.consumption_point_id] });
+    }
+    await absensiDb.batch(stmts);
+    res.json({ success: true, message: 'Form absensi, jawaban & barcode konsumsi terkait dihapus' });
   } catch (err) {
     console.error('[ABSENSI] attendance-form delete error:', err);
     res.status(500).json({ success: false, message: 'Gagal menghapus form absensi' });
