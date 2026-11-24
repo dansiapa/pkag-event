@@ -7,6 +7,7 @@ import {
 } from '../../components/icons';
 import absensiApi from '../../utils/absensiApi';
 import { formatWib } from '../../utils/wib';
+import { makeZip, dataUrlToBytes, extFromDataUrl } from '../../utils/zip';
 
 // Halaman staff: kelola Form Absensi (buat, buka/tutup, lihat rekap, reset jawaban,
 // dan cetak barcode konsumsi yang dibuat otomatis bersama form).
@@ -19,6 +20,7 @@ export default function AbsensiAttendanceForms() {
   const [saving, setSaving] = useState(false);
   const [detail, setDetail] = useState(null); // { form, responses }
   const [detailLoading, setDetailLoading] = useState(false);
+  const [downloading, setDownloading] = useState(false); // unduh ZIP (CSV + gambar)
   // Modal barcode konsumsi milik 1 form (mengambil QR dari API)
   const [qrOpen, setQrOpen] = useState(false);
   const [qrData, setQrData] = useState(null); // { form, point, qr_image }
@@ -139,6 +141,100 @@ export default function AbsensiAttendanceForms() {
       () => toast.success('Link form disalin'),
       () => toast.error('Gagal menyalin link')
     );
+  };
+
+  const csvEsc = (v) => {
+    const s = v === null || v === undefined ? '' : String(v);
+    return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+
+  /** Bangun teks CSV rekap. fileNameByUser (opsional) mengisi kolom file gambar untuk mode ZIP. */
+  const buildRekapCsv = (rows, fileNameByUser = null) => {
+    const yn = (v) => (Number(v) ? 'Ya' : 'Tidak');
+    const header = [
+      'Nama', 'Username', 'Tipe', 'Status', 'Catatan',
+      'Butuh Dijemput', 'Titik Penjemputan', 'Waktu Penjemputan (WIB)', 'Link Maps Penjemputan',
+      'Butuh Diantar Pulang', 'Titik Pengantaran', 'Link Maps Pengantaran',
+      'Go Corp', 'Profil Go Corp', 'Waktu Isi (WIB)',
+    ];
+    const lines = [header.map(csvEsc).join(',')];
+    for (const r of rows) {
+      const gocorpCell = Number(r.use_gocorp)
+        ? (Number(r.has_gocorp_image) ? (fileNameByUser?.[r.user_id] || 'Terlampir') : 'Tidak ada')
+        : '';
+      lines.push([
+        r.full_name, r.username, r.member_type || '',
+        r.attendance_status === 'hadir' ? 'Hadir' : 'Tidak Hadir',
+        r.note || '',
+        Number(r.transport) ? yn(r.need_pickup) : '',
+        Number(r.need_pickup) ? (r.transport_pickup || '') : '',
+        Number(r.need_pickup) ? (r.pickup_time || '') : '',
+        Number(r.need_pickup) ? (r.pickup_maps_url || '') : '',
+        Number(r.transport) ? yn(r.need_dropoff) : '',
+        Number(r.need_dropoff) ? (r.transport_dropoff || '') : '',
+        Number(r.need_dropoff) ? (r.dropoff_maps_url || '') : '',
+        Number(r.transport) ? yn(r.use_gocorp) : '',
+        gocorpCell,
+        r.submitted_at ? formatWib(r.submitted_at, 'full') : '',
+      ].map(csvEsc).join(','));
+    }
+    return '﻿' + lines.join('\r\n');
+  };
+
+  const saveBlob = (blob, filename) => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(a.href);
+  };
+
+  const rekapBaseName = () => {
+    const safeTitle = String(detail?.form?.title || 'form').replace(/[^\w-]+/g, '_').slice(0, 60);
+    return `rekap-absensi-${safeTitle}-${new Date().toISOString().slice(0, 10)}`;
+  };
+
+  /**
+   * Unduh rekap. withImages=false → CSV saja. withImages=true → ZIP berisi CSV +
+   * gambar profil Go Corp (diambil satu per satu dari endpoint admin).
+   */
+  const downloadRekap = async (withImages) => {
+    const rows = detail?.responses || [];
+    if (!rows.length) { toast.error('Belum ada data untuk diunduh'); return; }
+
+    if (!withImages) {
+      saveBlob(new Blob([buildRekapCsv(rows)], { type: 'text/csv;charset=utf-8;' }), `${rekapBaseName()}.csv`);
+      toast.success('Rekap diunduh (CSV)');
+      return;
+    }
+
+    setDownloading(true);
+    try {
+      const withImg = rows.filter((r) => Number(r.use_gocorp) && Number(r.has_gocorp_image));
+      const files = [];
+      const fileNameByUser = {};
+      for (const r of withImg) {
+        try {
+          const res = await absensiApi.get(`/attendance-forms/${detail.form.id}/response/${r.user_id}/gocorp-image`);
+          const img = res.data?.data?.gocorp_image;
+          if (!img) continue;
+          const safeU = String(r.username || `user${r.user_id}`).replace(/[^\w-]+/g, '_');
+          const name = `gocorp/${safeU}.${extFromDataUrl(img)}`;
+          files.push({ name, data: dataUrlToBytes(img) });
+          fileNameByUser[r.user_id] = name;
+        } catch { /* lewati gambar yang gagal diambil */ }
+      }
+      const csv = buildRekapCsv(rows, fileNameByUser);
+      files.unshift({ name: `${rekapBaseName()}.csv`, data: new TextEncoder().encode(csv) });
+      saveBlob(makeZip(files), `${rekapBaseName()}.zip`);
+      toast.success(`Rekap + ${files.length - 1} gambar diunduh (ZIP)`);
+    } catch {
+      toast.error('Gagal membuat arsip ZIP');
+    } finally {
+      setDownloading(false);
+    }
   };
 
   const viewGocorp = async (formId, userId, name) => {
@@ -299,7 +395,7 @@ export default function AbsensiAttendanceForms() {
       </Modal>
 
       {/* Modal rekap */}
-      <Modal isOpen={!!detail} onClose={() => setDetail(null)} title={detail?.form ? `Rekap: ${detail.form.title}` : 'Rekap'} size="xl">
+      <Modal isOpen={!!detail} onClose={() => setDetail(null)} title={detail?.form ? `Rekap: ${detail.form.title}` : 'Rekap'} size="6xl">
         {detailLoading || !detail?.form ? (
           <div className="flex justify-center py-10"><Loading /></div>
         ) : (
@@ -309,9 +405,26 @@ export default function AbsensiAttendanceForms() {
               <div className="bg-red-50 rounded-lg py-2"><p className="text-xl font-bold text-red-700">{detail.form.summary?.tidak_hadir || 0}</p><p className="text-[11px] text-red-600">Tidak Hadir</p></div>
               <div className="bg-gray-50 rounded-lg py-2"><p className="text-xl font-bold text-gray-700">{detail.form.summary?.total || 0}</p><p className="text-[11px] text-gray-500">Total Isi</p></div>
             </div>
-            <div className="mb-3 p-2 bg-gray-50 rounded-lg flex items-center gap-2">
-              <code className="text-xs text-gray-600 flex-1 truncate">{`${window.location.origin}/absensi/form/${detail.form.id}`}</code>
+            <div className="mb-3 p-2 bg-gray-50 rounded-lg flex flex-wrap items-center gap-2">
+              <code className="text-xs text-gray-600 flex-1 min-w-[140px] truncate">{`${window.location.origin}/absensi/form/${detail.form.id}`}</code>
               <Button size="sm" variant="secondary" onClick={() => copyLink(detail.form.id)}><CopyIcon className="w-3.5 h-3.5" /></Button>
+              <Button size="sm" onClick={() => downloadRekap(false)} disabled={!detail.responses.length || downloading} title="Unduh data rekap sebagai CSV (buka di Excel)">
+                <DownloadIcon className="w-3.5 h-3.5 mr-1" />Unduh CSV
+              </Button>
+              {(() => {
+                const nImg = detail.responses.filter((r) => Number(r.use_gocorp) && Number(r.has_gocorp_image)).length;
+                return (
+                  <Button
+                    size="sm"
+                    onClick={() => downloadRekap(true)}
+                    loading={downloading}
+                    disabled={!detail.responses.length || !nImg || downloading}
+                    title={nImg ? `Unduh ZIP berisi CSV + ${nImg} gambar Go Corp` : 'Tidak ada gambar Go Corp untuk disertakan'}
+                  >
+                    <DownloadIcon className="w-3.5 h-3.5 mr-1" />CSV + Gambar{nImg ? ` (${nImg})` : ''}
+                  </Button>
+                );
+              })()}
             </div>
             {detail.responses.length === 0 ? (
               <p className="text-center text-gray-500 text-sm py-6">Belum ada yang mengisi form ini.</p>
@@ -343,22 +456,33 @@ export default function AbsensiAttendanceForms() {
                           )}
                         </td>
                         <td className="px-3 py-2 text-gray-600 whitespace-pre-wrap break-words max-w-[200px]">{r.note || '—'}</td>
-                        <td className="px-3 py-2 text-gray-600 text-xs max-w-[220px]">
+                        <td className="px-3 py-2 text-gray-600 text-xs max-w-[340px]">
                           {Number(r.transport) ? (
-                            <div className="space-y-0.5">
-                              {Number(r.need_pickup) ? <p className="break-words"><span className="text-gray-400">Jemput:</span> {r.transport_pickup || '—'}{r.pickup_time ? ` (${r.pickup_time} WIB)` : ''}{r.pickup_maps_url ? <> · <a className="text-[#002B5C] underline" target="_blank" rel="noopener noreferrer" href={r.pickup_maps_url}>peta</a></> : null}</p> : null}
-                              {Number(r.need_dropoff) ? <p className="break-words"><span className="text-gray-400">Antar:</span> {r.transport_dropoff || '—'}{r.dropoff_maps_url ? <> · <a className="text-[#002B5C] underline" target="_blank" rel="noopener noreferrer" href={r.dropoff_maps_url}>peta</a></> : null}</p> : null}
-                              {Number(r.use_gocorp) ? (
+                            <div className="space-y-1">
+                              {Number(r.need_pickup) ? (
                                 <p className="break-words">
-                                  <span className="text-gray-400">Go Corp:</span> Ya
-                                  {Number(r.has_gocorp_image) ? (
-                                    <button type="button" onClick={() => viewGocorp(detail.form.id, r.user_id, r.full_name)} className="ml-1 text-[#002B5C] underline">Lihat profil</button>
-                                  ) : null}
+                                  <span className="font-semibold text-gray-700">Dijemput:</span> {r.transport_pickup || '—'}
+                                  {r.pickup_time ? <span className="text-gray-500"> · pukul {r.pickup_time} WIB</span> : null}
+                                  {r.pickup_maps_url ? <> · <a className="text-[#002B5C] underline" target="_blank" rel="noopener noreferrer" href={r.pickup_maps_url}>peta</a></> : null}
                                 </p>
                               ) : null}
-                              {!Number(r.need_pickup) && !Number(r.need_dropoff) && !Number(r.use_gocorp) ? <p className="text-gray-400">Butuh transport</p> : null}
+                              {Number(r.need_dropoff) ? (
+                                <p className="break-words">
+                                  <span className="font-semibold text-gray-700">Diantar pulang:</span> {r.transport_dropoff || '—'}
+                                  {r.dropoff_maps_url ? <> · <a className="text-[#002B5C] underline" target="_blank" rel="noopener noreferrer" href={r.dropoff_maps_url}>peta</a></> : null}
+                                </p>
+                              ) : null}
+                              {Number(r.use_gocorp) ? (
+                                <p className="break-words">
+                                  <span className="font-semibold text-gray-700">Go Corp:</span> Ya
+                                  {Number(r.has_gocorp_image) ? (
+                                    <button type="button" onClick={() => viewGocorp(detail.form.id, r.user_id, r.full_name)} className="ml-1 text-[#002B5C] underline">Lihat profil</button>
+                                  ) : <span className="text-gray-400"> (tanpa lampiran)</span>}
+                                </p>
+                              ) : null}
+                              {!Number(r.need_pickup) && !Number(r.need_dropoff) && !Number(r.use_gocorp) ? <p className="text-gray-400">Butuh transport (tanpa detail)</p> : null}
                             </div>
-                          ) : '—'}
+                          ) : <span className="text-gray-400">Tidak</span>}
                         </td>
                         <td className="px-3 py-2 text-gray-500 text-xs whitespace-nowrap">{r.submitted_at ? formatWib(r.submitted_at, 'full') : '—'}</td>
                         <td className="px-3 py-2 text-right">
