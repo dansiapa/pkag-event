@@ -27,6 +27,9 @@ build/
 # Logs
 *.log
 npm-debug.log*
+# Local dev server output (dari menjalankan API secara lokal)
+run.out
+run.err
 
 # OS
 .DS_Store

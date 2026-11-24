@@ -157,6 +157,20 @@ export async function initAbsensiDatabase() {
       // Pengetatan sesi: idle 5 menit + logout saat redeploy
       'ALTER TABLE absensi_sessions ADD COLUMN build_id TEXT',
       'ALTER TABLE absensi_consumption_logs ADD COLUMN pax INTEGER DEFAULT 1',
+      // Transport pada jawaban form absensi (titik penjemputan & pengantaran)
+      'ALTER TABLE absensi_form_responses ADD COLUMN transport INTEGER DEFAULT 0',
+      'ALTER TABLE absensi_form_responses ADD COLUMN transport_pickup TEXT',
+      'ALTER TABLE absensi_form_responses ADD COLUMN transport_dropoff TEXT',
+      // Transport lanjutan: dijemput / diantar pulang / Go Corp + lampiran profil
+      'ALTER TABLE absensi_form_responses ADD COLUMN need_pickup INTEGER DEFAULT 0',
+      'ALTER TABLE absensi_form_responses ADD COLUMN need_dropoff INTEGER DEFAULT 0',
+      'ALTER TABLE absensi_form_responses ADD COLUMN use_gocorp INTEGER DEFAULT 0',
+      'ALTER TABLE absensi_form_responses ADD COLUMN gocorp_image TEXT',
+      // Waktu penjemputan (HH:MM, WIB)
+      'ALTER TABLE absensi_form_responses ADD COLUMN pickup_time TEXT',
+      // Link Google Maps titik jemput / antar (opsional)
+      'ALTER TABLE absensi_form_responses ADD COLUMN pickup_maps_url TEXT',
+      'ALTER TABLE absensi_form_responses ADD COLUMN dropoff_maps_url TEXT',
     ];
     for (const sql of migrations) {
       try { await client.execute(sql); } catch { /* kolom sudah ada */ }

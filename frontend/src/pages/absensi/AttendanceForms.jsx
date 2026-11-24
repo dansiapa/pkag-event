@@ -141,6 +141,20 @@ export default function AbsensiAttendanceForms() {
     );
   };
 
+  const viewGocorp = async (formId, userId, name) => {
+    try {
+      const res = await absensiApi.get(`/attendance-forms/${formId}/response/${userId}/gocorp-image`);
+      const img = res.data?.data?.gocorp_image;
+      if (!img) { toast.error('Lampiran tidak ditemukan'); return; }
+      const w = window.open('', '_blank');
+      if (!w) { toast.error('Popup diblokir browser'); return; }
+      w.document.write(`<!doctype html><title>Profil Go Corp — ${name}</title><body style="margin:0;background:#111;display:flex;align-items:center;justify-content:center;min-height:100vh"><img src="${img}" style="max-width:100%;max-height:100vh" /></body>`);
+      w.document.close();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Gagal memuat lampiran Go Corp');
+    }
+  };
+
   const handleReset = async (formId, userId, name) => {
     if (!confirm(`Reset jawaban ${name}? Anggota bisa mengisi ulang.`)) return;
     try {
@@ -309,6 +323,7 @@ export default function AbsensiAttendanceForms() {
                       <th className="px-3 py-2 text-left font-medium">Nama</th>
                       <th className="px-3 py-2 text-left font-medium">Status</th>
                       <th className="px-3 py-2 text-left font-medium">Catatan</th>
+                      <th className="px-3 py-2 text-left font-medium">Transport</th>
                       <th className="px-3 py-2 text-left font-medium">Waktu</th>
                       <th className="px-3 py-2"></th>
                     </tr>
@@ -328,6 +343,23 @@ export default function AbsensiAttendanceForms() {
                           )}
                         </td>
                         <td className="px-3 py-2 text-gray-600 whitespace-pre-wrap break-words max-w-[200px]">{r.note || '—'}</td>
+                        <td className="px-3 py-2 text-gray-600 text-xs max-w-[220px]">
+                          {Number(r.transport) ? (
+                            <div className="space-y-0.5">
+                              {Number(r.need_pickup) ? <p className="break-words"><span className="text-gray-400">Jemput:</span> {r.transport_pickup || '—'}{r.pickup_time ? ` (${r.pickup_time} WIB)` : ''}{r.pickup_maps_url ? <> · <a className="text-[#002B5C] underline" target="_blank" rel="noopener noreferrer" href={r.pickup_maps_url}>peta</a></> : null}</p> : null}
+                              {Number(r.need_dropoff) ? <p className="break-words"><span className="text-gray-400">Antar:</span> {r.transport_dropoff || '—'}{r.dropoff_maps_url ? <> · <a className="text-[#002B5C] underline" target="_blank" rel="noopener noreferrer" href={r.dropoff_maps_url}>peta</a></> : null}</p> : null}
+                              {Number(r.use_gocorp) ? (
+                                <p className="break-words">
+                                  <span className="text-gray-400">Go Corp:</span> Ya
+                                  {Number(r.has_gocorp_image) ? (
+                                    <button type="button" onClick={() => viewGocorp(detail.form.id, r.user_id, r.full_name)} className="ml-1 text-[#002B5C] underline">Lihat profil</button>
+                                  ) : null}
+                                </p>
+                              ) : null}
+                              {!Number(r.need_pickup) && !Number(r.need_dropoff) && !Number(r.use_gocorp) ? <p className="text-gray-400">Butuh transport</p> : null}
+                            </div>
+                          ) : '—'}
+                        </td>
                         <td className="px-3 py-2 text-gray-500 text-xs whitespace-nowrap">{r.submitted_at ? formatWib(r.submitted_at, 'full') : '—'}</td>
                         <td className="px-3 py-2 text-right">
                           <Button size="sm" variant="secondary" onClick={() => handleReset(detail.form.id, r.user_id, r.full_name)} title="Reset agar bisa isi ulang">

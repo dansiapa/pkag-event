@@ -154,6 +154,21 @@ CREATE TABLE IF NOT EXISTS absensi_form_responses (
     -- Status kehadiran: 'hadir' | 'tidak_hadir'
     attendance_status TEXT NOT NULL,
     note TEXT,
+    -- Transport (opsional): diisi anggota bila mengaktifkan toggle transport
+    transport INTEGER DEFAULT 0,
+    -- Butuh dijemput → isi titik penjemputan
+    need_pickup INTEGER DEFAULT 0,
+    transport_pickup TEXT,
+    -- Waktu penjemputan (HH:MM, WIB)
+    pickup_time TEXT,
+    pickup_maps_url TEXT,
+    -- Butuh diantar pulang → isi titik pengantaran
+    need_dropoff INTEGER DEFAULT 0,
+    transport_dropoff TEXT,
+    dropoff_maps_url TEXT,
+    -- Go Corp → lampirkan profil gojek (gambar, disimpan sebagai data URL base64)
+    use_gocorp INTEGER DEFAULT 0,
+    gocorp_image TEXT,
     submitted_at TEXT,
     updated_at TEXT,
     UNIQUE(form_id, user_id)
