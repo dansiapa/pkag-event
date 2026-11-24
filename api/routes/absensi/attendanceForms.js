@@ -165,12 +165,31 @@ router.get('/active', authenticateAbsensi, async (req, res) => {
     const open = rows.filter(isFormOpen);
     const out = [];
     for (const f of open) {
-      const mine = await absensiDb.prepare(
-        'SELECT attendance_status, note, submitted_at FROM absensi_form_responses WHERE form_id = ? AND user_id = ?'
-      ).get(f.id, req.absensiUser.id);
+      const mine = await absensiDb.prepare(`
+        SELECT attendance_status, note, transport,
+               need_pickup, transport_pickup, pickup_time, need_dropoff, transport_dropoff,
+               pickup_maps_url, dropoff_maps_url,
+               use_gocorp, CASE WHEN gocorp_image IS NOT NULL THEN 1 ELSE 0 END AS has_gocorp_image,
+               submitted_at
+        FROM absensi_form_responses WHERE form_id = ? AND user_id = ?
+      `).get(f.id, req.absensiUser.id);
       out.push(decorateForm(f, await attachPointToForm(f, {
         my_response: mine
-          ? { attendance_status: mine.attendance_status, note: mine.note, submitted_at: mine.submitted_at }
+          ? {
+              attendance_status: mine.attendance_status,
+              note: mine.note,
+              transport: Number(mine.transport) ? 1 : 0,
+              need_pickup: Number(mine.need_pickup) ? 1 : 0,
+              transport_pickup: mine.transport_pickup || null,
+              pickup_time: mine.pickup_time || null,
+              pickup_maps_url: mine.pickup_maps_url || null,
+              dropoff_maps_url: mine.dropoff_maps_url || null,
+              need_dropoff: Number(mine.need_dropoff) ? 1 : 0,
+              transport_dropoff: mine.transport_dropoff || null,
+              use_gocorp: Number(mine.use_gocorp) ? 1 : 0,
+              has_gocorp_image: Number(mine.has_gocorp_image) ? 1 : 0,
+              submitted_at: mine.submitted_at,
+            }
           : null,
       })));
     }
@@ -189,7 +208,12 @@ router.get('/:id', authenticateAbsensi, requireAbsensiAdmin, async (req, res) =>
     if (!form) return res.status(404).json({ success: false, message: 'Form absensi tidak ditemukan' });
     const point = await loadPointOfForm(form);
     const responses = await absensiDb.prepare(`
-      SELECT fr.id, fr.user_id, fr.attendance_status, fr.note, fr.submitted_at, fr.updated_at,
+      SELECT fr.id, fr.user_id, fr.attendance_status, fr.note,
+             fr.transport, fr.need_pickup, fr.transport_pickup, fr.pickup_time,
+             fr.need_dropoff, fr.transport_dropoff,
+             fr.pickup_maps_url, fr.dropoff_maps_url,
+             fr.use_gocorp, CASE WHEN fr.gocorp_image IS NOT NULL THEN 1 ELSE 0 END AS has_gocorp_image,
+             fr.submitted_at, fr.updated_at,
              u.full_name, u.username, u.division, u.company, u.member_type
       FROM absensi_form_responses fr
       JOIN absensi_users u ON u.id = fr.user_id
@@ -335,6 +359,50 @@ router.post('/:id/submit', authenticateAbsensi, async (req, res) => {
       return res.status(400).json({ success: false, message: 'Status kehadiran tidak valid (hadir / tidak_hadir)' });
     }
     const note = clean(req.body?.note, 1000);
+    // Transport (opsional). Hanya disimpan bila toggle transport diaktifkan.
+    const transport = req.body?.transport ? 1 : 0;
+    // Sub-opsi hanya relevan bila transport aktif.
+    const needPickup = transport && req.body?.need_pickup ? 1 : 0;
+    const transportPickup = needPickup ? clean(req.body?.transport_pickup, 300) : null;
+    // Waktu penjemputan format HH:MM (24 jam, WIB)
+    const rawPickupTime = needPickup ? String(req.body?.pickup_time || '').trim() : '';
+    if (rawPickupTime && !/^([01]\d|2[0-3]):[0-5]\d$/.test(rawPickupTime)) {
+      return res.status(400).json({ success: false, message: 'Format waktu penjemputan tidak valid (HH:MM)' });
+    }
+    const pickupTime = rawPickupTime || null;
+    // Link Google Maps (opsional) — hanya URL http(s) agar aman dipakai sebagai href
+    const mapsUrl = (enabled, raw) => {
+      if (!enabled) return { ok: true, value: null };
+      const s = typeof raw === 'string' ? raw.trim() : '';
+      if (!s) return { ok: true, value: null };
+      if (s.length > 500 || !/^https?:\/\/\S+$/i.test(s)) return { ok: false };
+      return { ok: true, value: s };
+    };
+    const pickupMaps = mapsUrl(needPickup, req.body?.pickup_maps_url);
+    if (!pickupMaps.ok) {
+      return res.status(400).json({ success: false, message: 'Link Google Maps penjemputan tidak valid' });
+    }
+    const needDropoff = transport && req.body?.need_dropoff ? 1 : 0;
+    const transportDropoff = needDropoff ? clean(req.body?.transport_dropoff, 300) : null;
+    const dropoffMaps = mapsUrl(needDropoff, req.body?.dropoff_maps_url);
+    if (!dropoffMaps.ok) {
+      return res.status(400).json({ success: false, message: 'Link Google Maps pengantaran tidak valid' });
+    }
+    const useGocorp = transport && req.body?.use_gocorp ? 1 : 0;
+    // Lampiran profil Go Corp sebagai data URL gambar (base64). Divalidasi ringan.
+    let gocorpImage = null;
+    if (useGocorp) {
+      const raw = typeof req.body?.gocorp_image === 'string' ? req.body.gocorp_image.trim() : '';
+      if (raw) {
+        if (!/^data:image\/(png|jpe?g|webp);base64,/i.test(raw)) {
+          return res.status(400).json({ success: false, message: 'Lampiran Go Corp harus berupa gambar (PNG/JPG/WebP)' });
+        }
+        if (raw.length > 900 * 1024) {
+          return res.status(400).json({ success: false, message: 'Lampiran Go Corp terlalu besar. Mohon gambar yang lebih kecil.' });
+        }
+        gocorpImage = raw;
+      }
+    }
 
     const user = await absensiDb.prepare('SELECT id, is_active FROM absensi_users WHERE id = ?').get(req.absensiUser.id);
     if (!user) return res.status(404).json({ success: false, message: 'Akun tidak ditemukan' });
@@ -352,14 +420,38 @@ router.post('/:id/submit', authenticateAbsensi, async (req, res) => {
 
     const now = wibStamp();
     await absensiDb.prepare(`
-      INSERT INTO absensi_form_responses (form_id, user_id, attendance_status, note, submitted_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?)
-    `).run(id, req.absensiUser.id, status, note, now.datetime, now.datetime);
+      INSERT INTO absensi_form_responses
+        (form_id, user_id, attendance_status, note, transport,
+         need_pickup, transport_pickup, pickup_time, need_dropoff, transport_dropoff,
+         pickup_maps_url, dropoff_maps_url,
+         use_gocorp, gocorp_image, submitted_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      id, req.absensiUser.id, status, note, transport,
+      needPickup, transportPickup, pickupTime, needDropoff, transportDropoff,
+      pickupMaps.value, dropoffMaps.value,
+      useGocorp, gocorpImage, now.datetime, now.datetime
+    );
 
     res.status(201).json({
       success: true,
       message: status === 'hadir' ? 'Konfirmasi kehadiran tersimpan' : 'Konfirmasi tidak hadir tersimpan',
-      data: { form_id: id, attendance_status: status, note, submitted_at: now.datetime },
+      data: {
+        form_id: id,
+        attendance_status: status,
+        note,
+        transport,
+        need_pickup: needPickup,
+        transport_pickup: transportPickup,
+        pickup_time: pickupTime,
+        pickup_maps_url: pickupMaps.value,
+        dropoff_maps_url: dropoffMaps.value,
+        need_dropoff: needDropoff,
+        transport_dropoff: transportDropoff,
+        use_gocorp: useGocorp,
+        has_gocorp_image: gocorpImage ? 1 : 0,
+        submitted_at: now.datetime,
+      },
     });
   } catch (err) {
     console.error('[ABSENSI] attendance-form submit error:', err);
@@ -378,6 +470,24 @@ router.get('/:id/my', authenticateAbsensi, async (req, res) => {
   } catch (err) {
     console.error('[ABSENSI] attendance-form my error:', err);
     res.status(500).json({ success: false, message: 'Gagal memuat status pengisian' });
+  }
+});
+
+// GET /api/absensi/attendance-forms/:id/response/:userId/gocorp-image — ambil lampiran Go Corp (admin)
+router.get('/:id/response/:userId/gocorp-image', authenticateAbsensi, requireAbsensiAdmin, async (req, res) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    const userId = parseInt(req.params.userId, 10);
+    const row = await absensiDb.prepare(
+      'SELECT gocorp_image FROM absensi_form_responses WHERE form_id = ? AND user_id = ?'
+    ).get(id, userId);
+    if (!row || !row.gocorp_image) {
+      return res.status(404).json({ success: false, message: 'Lampiran Go Corp tidak ditemukan' });
+    }
+    res.json({ success: true, data: { gocorp_image: row.gocorp_image } });
+  } catch (err) {
+    console.error('[ABSENSI] gocorp-image error:', err);
+    res.status(500).json({ success: false, message: 'Gagal memuat lampiran Go Corp' });
   }
 });
 
