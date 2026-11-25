@@ -151,8 +151,13 @@ export default function AbsensiAttendanceForms() {
   /** Bangun teks CSV rekap. fileNameByUser (opsional) mengisi kolom file gambar untuk mode ZIP. */
   const buildRekapCsv = (rows, fileNameByUser = null) => {
     const yn = (v) => (Number(v) ? 'Ya' : 'Tidak');
+    // No. telp ditulis ="0812…" agar Excel memperlakukannya sebagai teks (angka 0 di depan tidak hilang)
+    const phoneCell = (p) => {
+      const s = String(p || '').trim();
+      return /^\+?[\d\s-]+$/.test(s) ? `="${s}"` : s;
+    };
     const header = [
-      'Nama', 'Username', 'Tipe', 'Status', 'Catatan',
+      'Nama', 'Username', 'No. Telp', 'Tipe Anggota', 'Divisi', 'Status', 'Catatan',
       'Butuh Dijemput', 'Titik Penjemputan', 'Waktu Penjemputan (WIB)', 'Link Maps Penjemputan',
       'Butuh Diantar Pulang', 'Titik Pengantaran', 'Link Maps Pengantaran',
       'Go Corp', 'Profil Go Corp', 'Waktu Isi (WIB)',
@@ -163,7 +168,7 @@ export default function AbsensiAttendanceForms() {
         ? (Number(r.has_gocorp_image) ? (fileNameByUser?.[r.user_id] || 'Terlampir') : 'Tidak ada')
         : '';
       lines.push([
-        r.full_name, r.username, r.member_type || '',
+        r.full_name, r.username, phoneCell(r.phone), r.member_type || '', r.division || '',
         r.attendance_status === 'hadir' ? 'Hadir' : 'Tidak Hadir',
         r.note || '',
         Number(r.transport) ? yn(r.need_pickup) : '',
@@ -434,6 +439,8 @@ export default function AbsensiAttendanceForms() {
                   <thead className="bg-gray-50 border-b sticky top-0">
                     <tr>
                       <th className="px-3 py-2 text-left font-medium">Nama</th>
+                      <th className="px-3 py-2 text-left font-medium">Tipe Anggota</th>
+                      <th className="px-3 py-2 text-left font-medium">Divisi</th>
                       <th className="px-3 py-2 text-left font-medium">Status</th>
                       <th className="px-3 py-2 text-left font-medium">Catatan</th>
                       <th className="px-3 py-2 text-left font-medium">Transport</th>
@@ -446,8 +453,10 @@ export default function AbsensiAttendanceForms() {
                       <tr key={r.id} className="align-top">
                         <td className="px-3 py-2">
                           <p className="font-medium text-gray-900">{r.full_name}</p>
-                          <p className="text-xs text-gray-400">@{r.username}{r.member_type ? ` · ${r.member_type}` : ''}</p>
+                          <p className="text-xs text-gray-400">@{r.username}</p>
                         </td>
+                        <td className="px-3 py-2 text-gray-600 capitalize">{r.member_type || '—'}</td>
+                        <td className="px-3 py-2 text-gray-600 break-words max-w-[160px]">{r.division || '—'}</td>
                         <td className="px-3 py-2">
                           {r.attendance_status === 'hadir' ? (
                             <span className="inline-flex items-center gap-1 text-green-700 text-xs font-semibold"><CheckCircleIcon className="w-4 h-4" />Hadir</span>

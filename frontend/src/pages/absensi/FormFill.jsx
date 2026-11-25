@@ -104,11 +104,14 @@ export default function AbsensiFormFill() {
   const handleSubmit = async (status) => {
     // Validasi ringan sebelum kirim
     if (transport) {
+      if (!needPickup && !needDropoff) { toast.error('Pilih minimal salah satu: butuh dijemput atau butuh diantar pulang'); return; }
       if (needPickup && !pickup.trim()) { toast.error('Isi titik penjemputan'); return; }
       if (needPickup && !pickupTime) { toast.error('Pilih waktu penjemputan'); return; }
-      if (needPickup && pickupMaps.trim() && !isLink(pickupMaps)) { toast.error('Link Google Maps penjemputan tidak valid'); return; }
-      if (needDropoff && dropoffMaps.trim() && !isLink(dropoffMaps)) { toast.error('Link Google Maps pengantaran tidak valid'); return; }
+      if (needPickup && !pickupMaps.trim()) { toast.error('Isi link Google Maps penjemputan'); return; }
+      if (needPickup && !isLink(pickupMaps)) { toast.error('Link Google Maps penjemputan tidak valid'); return; }
       if (needDropoff && !dropoff.trim()) { toast.error('Isi titik pengantaran'); return; }
+      if (needDropoff && !dropoffMaps.trim()) { toast.error('Isi link Google Maps pengantaran'); return; }
+      if (needDropoff && !isLink(dropoffMaps)) { toast.error('Link Google Maps pengantaran tidak valid'); return; }
       if (useGocorp && !gocorpImage) { toast.error('Lampirkan profil Go Corp (gambar)'); return; }
     }
     setSubmitting(true);
@@ -262,11 +265,11 @@ export default function AbsensiFormFill() {
                       <Toggle label="Butuh dijemput?" checked={needPickup} onChange={setNeedPickup} />
                       {needPickup && (
                         <div className="mt-2">
-                          <label className="block text-xs font-medium text-gray-600 mb-1">Titik Penjemputan</label>
+                          <label className="block text-xs font-medium text-gray-600 mb-1">Titik Penjemputan *</label>
                           <Input value={pickup} onChange={(e) => setPickup(e.target.value)} placeholder="cth. Rumah / Stasiun / Kantor" maxLength={300} />
-                          <label className="block text-xs font-medium text-gray-600 mb-1 mt-3">Link Google Maps (opsional)</label>
+                          <label className="block text-xs font-medium text-gray-600 mb-1 mt-3">Link Google Maps *</label>
                           <Input type="url" inputMode="url" value={pickupMaps} onChange={(e) => setPickupMaps(e.target.value)} placeholder="Tempel link dari Google Maps, cth. https://maps.app.goo.gl/…" maxLength={500} />
-                          <label className="block text-xs font-medium text-gray-600 mb-1 mt-3">Waktu Penjemputan (WIB)</label>
+                          <label className="block text-xs font-medium text-gray-600 mb-1 mt-3">Waktu Penjemputan (WIB) *</label>
                           <Input type="time" value={pickupTime} onChange={(e) => setPickupTime(e.target.value)} />
                         </div>
                       )}
@@ -277,9 +280,9 @@ export default function AbsensiFormFill() {
                       <Toggle label="Butuh diantar pulang?" checked={needDropoff} onChange={setNeedDropoff} />
                       {needDropoff && (
                         <div className="mt-2">
-                          <label className="block text-xs font-medium text-gray-600 mb-1">Titik Pengantaran Pulang</label>
+                          <label className="block text-xs font-medium text-gray-600 mb-1">Titik Pengantaran Pulang *</label>
                           <Input value={dropoff} onChange={(e) => setDropoff(e.target.value)} placeholder="cth. Alamat tujuan" maxLength={300} />
-                          <label className="block text-xs font-medium text-gray-600 mb-1 mt-3">Link Google Maps (opsional)</label>
+                          <label className="block text-xs font-medium text-gray-600 mb-1 mt-3">Link Google Maps *</label>
                           <Input type="url" inputMode="url" value={dropoffMaps} onChange={(e) => setDropoffMaps(e.target.value)} placeholder="Tempel link dari Google Maps, cth. https://maps.app.goo.gl/…" maxLength={500} />
                         </div>
                       )}

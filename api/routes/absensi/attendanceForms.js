@@ -214,7 +214,7 @@ router.get('/:id', authenticateAbsensi, requireAbsensiAdmin, async (req, res) =>
              fr.pickup_maps_url, fr.dropoff_maps_url,
              fr.use_gocorp, CASE WHEN fr.gocorp_image IS NOT NULL THEN 1 ELSE 0 END AS has_gocorp_image,
              fr.submitted_at, fr.updated_at,
-             u.full_name, u.username, u.division, u.company, u.member_type
+             u.full_name, u.username, u.division, u.company, u.member_type, u.phone
       FROM absensi_form_responses fr
       JOIN absensi_users u ON u.id = fr.user_id
       WHERE fr.form_id = ?
@@ -387,6 +387,18 @@ router.post('/:id/submit', authenticateAbsensi, async (req, res) => {
     const dropoffMaps = mapsUrl(needDropoff, req.body?.dropoff_maps_url);
     if (!dropoffMaps.ok) {
       return res.status(400).json({ success: false, message: 'Link Google Maps pengantaran tidak valid' });
+    }
+    // Aturan wajib transport:
+    // 1) Transport aktif → minimal salah satu: dijemput / diantar pulang
+    // 2) Dijemput → titik + waktu + link maps wajib; diantar → titik + link maps wajib
+    if (transport && !needPickup && !needDropoff) {
+      return res.status(400).json({ success: false, message: 'Pilih minimal salah satu: butuh dijemput atau butuh diantar pulang' });
+    }
+    if (needPickup && (!transportPickup || !pickupTime || !pickupMaps.value)) {
+      return res.status(400).json({ success: false, message: 'Titik penjemputan, waktu penjemputan, dan link Google Maps penjemputan wajib diisi' });
+    }
+    if (needDropoff && (!transportDropoff || !dropoffMaps.value)) {
+      return res.status(400).json({ success: false, message: 'Titik pengantaran dan link Google Maps pengantaran wajib diisi' });
     }
     const useGocorp = transport && req.body?.use_gocorp ? 1 : 0;
     // Lampiran profil Go Corp sebagai data URL gambar (base64). Divalidasi ringan.
