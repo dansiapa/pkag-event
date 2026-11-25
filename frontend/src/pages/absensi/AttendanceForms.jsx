@@ -151,8 +151,13 @@ export default function AbsensiAttendanceForms() {
   /** Bangun teks CSV rekap. fileNameByUser (opsional) mengisi kolom file gambar untuk mode ZIP. */
   const buildRekapCsv = (rows, fileNameByUser = null) => {
     const yn = (v) => (Number(v) ? 'Ya' : 'Tidak');
+    // No. telp ditulis ="0812…" agar Excel memperlakukannya sebagai teks (angka 0 di depan tidak hilang)
+    const phoneCell = (p) => {
+      const s = String(p || '').trim();
+      return /^\+?[\d\s-]+$/.test(s) ? `="${s}"` : s;
+    };
     const header = [
-      'Nama', 'Username', 'Tipe Anggota', 'Divisi', 'Status', 'Catatan',
+      'Nama', 'Username', 'No. Telp', 'Tipe Anggota', 'Divisi', 'Status', 'Catatan',
       'Butuh Dijemput', 'Titik Penjemputan', 'Waktu Penjemputan (WIB)', 'Link Maps Penjemputan',
       'Butuh Diantar Pulang', 'Titik Pengantaran', 'Link Maps Pengantaran',
       'Go Corp', 'Profil Go Corp', 'Waktu Isi (WIB)',
@@ -163,7 +168,7 @@ export default function AbsensiAttendanceForms() {
         ? (Number(r.has_gocorp_image) ? (fileNameByUser?.[r.user_id] || 'Terlampir') : 'Tidak ada')
         : '';
       lines.push([
-        r.full_name, r.username, r.member_type || '', r.division || '',
+        r.full_name, r.username, phoneCell(r.phone), r.member_type || '', r.division || '',
         r.attendance_status === 'hadir' ? 'Hadir' : 'Tidak Hadir',
         r.note || '',
         Number(r.transport) ? yn(r.need_pickup) : '',
