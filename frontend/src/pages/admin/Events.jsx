@@ -3,7 +3,7 @@ import { useOutletContext } from 'react-router-dom';
 import { PlusIcon, EditIcon, TrashIcon, UsersIcon, ToggleLeftIcon, ToggleRightIcon, UploadIcon, XIcon, MailIcon, TicketIcon } from '../../components/icons';
 import { Card, Button, Modal, Input, Loading, toast } from '../../components/ui';
 import api from '../../utils/api';
-import { compressImage } from '../../utils/imageCompressor';
+import { compressImage, renameForType } from '../../utils/imageCompressor';
 
 // Batas aman setelah kompresi (harus di bawah limit server)
 const MAX_UPLOAD_MB = 4;
@@ -98,7 +98,7 @@ export default function AdminEvents() {
           quality: 0.85,
           maxSizeMB: MAX_UPLOAD_MB
         });
-        imageToUpload = new File([compressedBlob], file.name.replace(/\.[^.]+$/, '.jpg'), { type: compressedBlob.type });
+        imageToUpload = new File([compressedBlob], renameForType(file.name, compressedBlob.type), { type: compressedBlob.type });
       }
 
       if (imageToUpload.size > MAX_UPLOAD_BYTES) {

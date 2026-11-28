@@ -38,7 +38,7 @@ export const validators = {
       .normalizeEmail(),
     body('role')
       .optional()
-      .isIn(['admin', 'officer']).withMessage('Invalid role')
+      .isIn(['admin', 'officer', 'usher']).withMessage('Invalid role')
   ],
   
   // Registration validators

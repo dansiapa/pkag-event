@@ -5,6 +5,7 @@ import { Card, Button, Input, Loading, toast } from '../../components/ui';
 import { useLanguageStore } from '../../hooks/useLanguage';
 import api from '../../utils/api';
 import { compressVideoToMp4 } from '../../utils/videoCompressor';
+import { renameForType } from '../../utils/imageCompressor';
 
 export default function FormPage() {
   const { slug } = useParams();
@@ -119,7 +120,8 @@ export default function FormPage() {
         setCompressInfo(prev => ({ ...prev, [field.id]: 'foto' }));
         try {
           const compressedBlob = await compressForForm(file);
-          fileToUpload = new File([compressedBlob], file.name, { type: compressedBlob.type || 'image/jpeg' });
+          const outType = compressedBlob.type || 'image/jpeg';
+          fileToUpload = new File([compressedBlob], renameForType(file.name, outType), { type: outType });
         } catch {
           // Gagal kompres: lanjut dengan file asli (validasi ukuran backend tetap jalan)
           fileToUpload = file;

@@ -67,7 +67,7 @@ CREATE TABLE IF NOT EXISTS users (
     password_hash TEXT NOT NULL,
     full_name TEXT NOT NULL,
     email TEXT,
-    role TEXT DEFAULT 'officer' CHECK(role IN ('admin', 'officer')),
+    role TEXT DEFAULT 'officer' CHECK(role IN ('admin', 'officer', 'usher')),
     is_active INTEGER DEFAULT 1,
     multi_login INTEGER DEFAULT 0,
     login_attempts INTEGER DEFAULT 0,
@@ -378,9 +378,52 @@ export async function initDatabase() {
     console.log('✅ Added user_sessions.build_id column');
   } catch (e) { /* sudah ada */ }
 
+  await migrateUsersRoleUsher();
+
   await backfillEventTickets();
-  
+
   console.log('✅ Database initialized (Turso)');
+}
+
+/**
+ * Migrasi: izinkan role 'usher' pada tabel users.
+ *
+ * Tabel lama dibuat dengan CHECK(role IN ('admin','officer')). SQLite tidak bisa
+ * mengubah CHECK, jadi tabel dibangun ulang (data & id dipertahankan).
+ * `client.migrate` menjalankan semuanya dalam satu transaksi dengan
+ * foreign_keys=off, sehingga referensi ke users(id) tidak terhapus/terganggu.
+ * Idempoten: dilewati bila definisi tabel sudah memuat 'usher'.
+ */
+async function migrateUsersRoleUsher() {
+  try {
+    const r = await client.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='users'");
+    const ddl = String(r.rows?.[0]?.sql || '');
+    if (!ddl || ddl.includes("'usher'")) return;
+
+    const cols = 'id, username, password_hash, full_name, email, role, is_active, multi_login, login_attempts, locked_until, created_at, updated_at';
+    await client.migrate([
+      `CREATE TABLE users_new (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          username TEXT UNIQUE NOT NULL COLLATE NOCASE,
+          password_hash TEXT NOT NULL,
+          full_name TEXT NOT NULL,
+          email TEXT,
+          role TEXT DEFAULT 'officer' CHECK(role IN ('admin', 'officer', 'usher')),
+          is_active INTEGER DEFAULT 1,
+          multi_login INTEGER DEFAULT 0,
+          login_attempts INTEGER DEFAULT 0,
+          locked_until DATETIME,
+          created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+          updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      )`,
+      `INSERT INTO users_new (${cols}) SELECT ${cols} FROM users`,
+      'DROP TABLE users',
+      'ALTER TABLE users_new RENAME TO users',
+    ]);
+    console.log("✅ Migrated users.role to allow 'usher'");
+  } catch (e) {
+    console.error('Migrate users role usher error:', e.message);
+  }
 }
 
 /**
