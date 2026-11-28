@@ -1,4 +1,15 @@
 /**
+ * Ganti ekstensi nama file agar cocok dengan MIME blob hasil kompresi.
+ * Server menolak file bila ekstensi tidak sesuai content type
+ * (mis. PNG tetap PNG setelah kompres, jangan dinamai .jpg).
+ */
+export function renameForType(name, mimeType) {
+  const ext = { 'image/png': '.png', 'image/webp': '.webp' }[mimeType] || '.jpg';
+  const base = String(name || 'image').replace(/\.[^.]+$/, '');
+  return `${base}${ext}`;
+}
+
+/**
  * Compress image before upload
  * @param {File} file - Original image file
  * @param {object} options - Compression options

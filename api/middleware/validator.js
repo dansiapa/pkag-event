@@ -52,13 +52,19 @@ export function sanitizeAll(req, res, next) {
 export function handleValidationErrors(req, res, next) {
   const errors = validationResult(req);
   if (!errors.isEmpty()) {
+    // Satu error per field (yang pertama) agar pesan ringkas & tidak berulang.
+    const seen = new Set();
+    const list = errors.array().filter(err => {
+      if (seen.has(err.path)) return false;
+      seen.add(err.path);
+      return true;
+    }).map(err => ({ field: err.path, message: err.msg }));
+
     return res.status(400).json({
       success: false,
-      message: 'Validation failed',
-      errors: errors.array().map(err => ({
-        field: err.path,
-        message: err.msg
-      }))
+      // Pesan ringkasan yang langsung bisa ditampilkan di toast.
+      message: `Data tidak valid: ${list.map(e => e.message).join('; ')}`,
+      errors: list
     });
   }
   next();

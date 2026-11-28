@@ -36,6 +36,14 @@ export default function AdminUsers() {
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState({ username: '', password: '', full_name: '', email: '', role: 'officer', multi_login: false, is_active: true });
+  // Error per field dari server: { password: 'Password minimal 8 karakter', ... }
+  const [fieldErrors, setFieldErrors] = useState({});
+
+  // Ubah satu field + hapus error field itu agar pesan hilang saat diperbaiki.
+  const setField = (name, value) => {
+    setForm(f => ({ ...f, [name]: value }));
+    if (fieldErrors[name]) setFieldErrors(fe => ({ ...fe, [name]: undefined }));
+  };
 
   const fetchUsers = () => {
     api.get('/users')
@@ -48,6 +56,7 @@ export default function AdminUsers() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    setFieldErrors({});
     try {
       if (editing) {
         const data = { ...form };
@@ -63,12 +72,22 @@ export default function AdminUsers() {
       setForm({ username: '', password: '', full_name: '', email: '', role: 'officer', multi_login: false, is_active: true });
       fetchUsers();
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Gagal menyimpan');
+      const data = err.response?.data;
+      const list = Array.isArray(data?.errors) ? data.errors : [];
+      if (list.length) {
+        const byField = {};
+        list.forEach(({ field, message }) => { if (field && !byField[field]) byField[field] = message; });
+        setFieldErrors(byField);
+        toast.error(list.length === 1 ? list[0].message : `${list.length} isian perlu diperbaiki: ${list.map(e => e.message).join('; ')}`);
+      } else {
+        toast.error(data?.message || 'Gagal menyimpan');
+      }
     }
   };
 
   const handleEdit = (user) => {
     setEditing(user);
+    setFieldErrors({});
     setForm({
       username: user.username,
       password: '',
@@ -106,7 +125,7 @@ export default function AdminUsers() {
     <div className="animate-in">
       <div className="flex items-center justify-between mb-6">
         <h1 className="text-2xl font-bold">Pengguna</h1>
-        <Button onClick={() => { setEditing(null); setForm({ username: '', password: '', full_name: '', email: '', role: 'officer', multi_login: false, is_active: true }); setShowModal(true); }}>
+        <Button onClick={() => { setEditing(null); setFieldErrors({}); setForm({ username: '', password: '', full_name: '', email: '', role: 'officer', multi_login: false, is_active: true }); setShowModal(true); }}>
           <PlusIcon className="w-4 h-4 mr-2" />Tambah
         </Button>
       </div>
@@ -164,15 +183,17 @@ export default function AdminUsers() {
 
       <Modal isOpen={showModal} onClose={() => setShowModal(false)} title={editing ? 'Edit Pengguna' : 'Tambah Pengguna'}>
         <form onSubmit={handleSubmit} className="space-y-4">
-          <Input label="Username" value={form.username} onChange={e => setForm({ ...form, username: e.target.value })} required disabled={!!editing} />
+          <Input label="Username" value={form.username} onChange={e => setField('username', e.target.value)} required disabled={!!editing}
+            error={fieldErrors.username} hint={!editing && !fieldErrors.username ? '3-50 karakter: huruf, angka, atau underscore (_)' : undefined} />
           <Input label={editing ? 'Password Baru (kosongkan jika tidak diubah)' : 'Password'} type="password" value={form.password}
-            onChange={e => setForm({ ...form, password: e.target.value })} required={!editing} />
-          <Input label="Nama Lengkap" value={form.full_name} onChange={e => setForm({ ...form, full_name: e.target.value })} required />
-          <Input label="Email" type="email" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} />
+            onChange={e => setField('password', e.target.value)} required={!editing}
+            error={fieldErrors.password} hint={!fieldErrors.password ? 'Minimal 8 karakter, mengandung huruf besar, huruf kecil, dan angka' : undefined} />
+          <Input label="Nama Lengkap" value={form.full_name} onChange={e => setField('full_name', e.target.value)} required error={fieldErrors.full_name} />
+          <Input label="Email" type="email" value={form.email} onChange={e => setField('email', e.target.value)} error={fieldErrors.email} />
           <div>
             <label className="block text-sm font-medium mb-2">Role</label>
-            <select value={form.role} onChange={e => setForm({ ...form, role: e.target.value })}
-              className="w-full px-4 py-3 rounded-lg border border-gray-200 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 outline-none">
+            <select value={form.role} onChange={e => setField('role', e.target.value)}
+              className={`w-full px-4 py-3 rounded-lg border ${fieldErrors.role ? 'border-red-500' : 'border-gray-200'} focus:border-blue-500 focus:ring-2 focus:ring-blue-100 outline-none`}>
               <option value="usher">Usher (Scanner only)</option>
               <option value="officer">Officer (View only)</option>
               <option value="admin">Admin (Full access)</option>
@@ -182,6 +203,7 @@ export default function AdminUsers() {
               {form.role === 'officer' && 'View only: dapat melihat semua data, tidak dapat mengubah'}
               {form.role === 'usher' && 'Scanner only: hanya dapat mengakses scanner untuk check-in'}
             </p>
+            {fieldErrors.role && <p className="mt-1.5 text-sm text-red-600">{fieldErrors.role}</p>}
           </div>
           {/* Kontrol Multi-Login */}
           <div className="p-3 bg-gray-50 rounded-lg border border-gray-200 space-y-3">

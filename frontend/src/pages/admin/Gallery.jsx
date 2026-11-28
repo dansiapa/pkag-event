@@ -3,7 +3,7 @@ import { useOutletContext } from 'react-router-dom';
 import { PlusIcon, TrashIcon } from '../../components/icons';
 import { Card, Button, Modal, Input, Loading, toast } from '../../components/ui';
 import api from '../../utils/api';
-import { compressImage } from '../../utils/imageCompressor';
+import { compressImage, renameForType } from '../../utils/imageCompressor';
 import { uploadGalleryImage } from '../../utils/galleryUpload';
 
 export default function AdminGallery() {
@@ -43,7 +43,7 @@ export default function AdminGallery() {
           quality: 0.85,
           maxSizeMB: 4
         });
-        imageToUpload = new File([compressedBlob], file.name.replace(/\.\w+$/, '.jpg'), { type: compressedBlob.type });
+        imageToUpload = new File([compressedBlob], renameForType(file.name, compressedBlob.type), { type: compressedBlob.type });
       }
 
       // Upload langsung ke Google Drive lewat jembatan Apps Script.

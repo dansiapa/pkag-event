@@ -18,27 +18,28 @@ export const validators = {
   createUser: [
     body('username')
       .trim()
-      .notEmpty().withMessage('Username is required')
-      .isLength({ min: 3, max: 50 }).withMessage('Username must be 3-50 characters')
-      .matches(/^[a-zA-Z0-9_]+$/).withMessage('Only letters, numbers, underscores'),
+      .notEmpty().withMessage('Username wajib diisi')
+      .isLength({ min: 3, max: 50 }).withMessage('Username harus 3-50 karakter')
+      .matches(/^[a-zA-Z0-9_]+$/).withMessage('Username hanya boleh huruf, angka, dan underscore (_)'),
     body('password')
-      .notEmpty().withMessage('Password is required')
+      .notEmpty().withMessage('Password wajib diisi')
       .isLength({ min: config.password.minLength, max: config.password.maxLength })
-      .withMessage(`Password must be ${config.password.minLength}+ characters`)
+      .withMessage(`Password minimal ${config.password.minLength} karakter`)
       .matches(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)/)
-      .withMessage('Must contain uppercase, lowercase, and number'),
+      .withMessage('Password harus mengandung huruf besar, huruf kecil, dan angka'),
     body('full_name')
       .trim()
-      .notEmpty().withMessage('Full name is required')
-      .isLength({ max: config.validation.maxNameLength }).withMessage('Name too long'),
+      .notEmpty().withMessage('Nama lengkap wajib diisi')
+      .isLength({ max: config.validation.maxNameLength })
+      .withMessage(`Nama lengkap maksimal ${config.validation.maxNameLength} karakter`),
     body('email')
-      .optional()
+      .optional({ values: 'falsy' })
       .trim()
-      .isEmail().withMessage('Invalid email')
+      .isEmail().withMessage('Format email tidak valid')
       .normalizeEmail(),
     body('role')
       .optional()
-      .isIn(['admin', 'officer']).withMessage('Invalid role')
+      .isIn(['admin', 'officer', 'usher']).withMessage('Role tidak valid (pilih Admin, Officer, atau Usher)')
   ],
   
   // Registration validators
