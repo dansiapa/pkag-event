@@ -259,7 +259,8 @@ router.post('/:id/reset-password', authenticateAbsensi, requireAbsensiAdmin, asy
     const existing = await absensiDb.prepare('SELECT * FROM absensi_users WHERE id = ?').get(id);
     if (!existing) return res.status(404).json({ success: false, message: 'Anggota tidak ditemukan' });
 
-    let newPassword = String(req.body?.new_password || '').trim();
+    // Terima `new_password` (utama) maupun `password` (alias).
+    let newPassword = String(req.body?.new_password ?? req.body?.password ?? '').trim();
     const auto = !newPassword;
     if (auto) newPassword = generatePassword(8);
     else if (newPassword.length < 6) {
