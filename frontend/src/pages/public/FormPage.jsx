@@ -210,12 +210,14 @@ export default function FormPage() {
         : f.condition_field_id;
       if (condId === null || condId === undefined || condId === '') return true;
 
+      const operator = f.condition_operator || (inherited ? inherited.condition_operator : null) || 'equals';
+      // 'filled' / 'not_filled' hanya cek ada/tidaknya jawaban, tanpa nilai pembanding.
+      const noValue = operator === 'filled' || operator === 'not_filled';
+
       const expected = (f.condition_value === null || f.condition_value === undefined || f.condition_value === '')
         ? (inherited ? inherited.condition_value : '')
         : f.condition_value;
-      if (expected === null || expected === undefined || expected === '') return true;
-
-      const operator = f.condition_operator || (inherited ? inherited.condition_operator : null) || 'equals';
+      if (!noValue && (expected === null || expected === undefined || expected === '')) return true;
 
       // Cocokkan berdasarkan id field (bentuk yang benar), fallback ke index (data lama)
       let condField = form.fields.find(x => String(x.id) === String(condId));
@@ -227,10 +229,13 @@ export default function FormPage() {
         ? condValue.map(String)
         : (condValue === undefined || condValue === null || condValue === '' ? [] : [String(condValue)]);
 
-      const e = String(expected).trim().toLowerCase();
+      const e = String(expected ?? '').trim().toLowerCase();
       const norm = asArray.map(v => v.trim().toLowerCase());
+      const isFilled = norm.some(v => v !== '');
 
       switch (operator) {
+        case 'filled': return isFilled;
+        case 'not_filled': return !isFilled;
         case 'not_equals': return !norm.includes(e);
         case 'includes': return norm.some(v => v.includes(e));
         case 'not_includes': return !norm.some(v => v.includes(e));
