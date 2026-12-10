@@ -169,9 +169,45 @@ function UserModal({ modalOpen, setModalOpen, editing, form, setForm, saving, ha
 }
 
 /** Modal reset password. */
-function ResetModal({ resetTarget, setResetTarget, newPassword, setNewPassword, saving, handleReset }) {
+function ResetModal({ resetTarget, setResetTarget, newPassword, setNewPassword, saving, handleReset, resetResult, setResetResult }) {
+  const close = () => { setResetTarget(null); setResetResult(null); setNewPassword(''); };
+
+  const copyPassword = async () => {
+    try {
+      await navigator.clipboard.writeText(resetResult.password);
+      toast.success('Password disalin');
+    } catch {
+      toast.error('Gagal menyalin, catat manual');
+    }
+  };
+
+  // Setelah berhasil: tampilkan password baru sampai admin menutup modal.
+  if (resetResult) {
+    return (
+      <Modal isOpen={!!resetTarget} onClose={close} title="Password Berhasil Direset" size="sm">
+        <p className="text-sm text-gray-600 mb-3">
+          Berikan kredensial ini ke <strong>{resetTarget?.full_name}</strong>. Semua sesi login lamanya sudah diputus.
+        </p>
+        <div className="rounded-lg border border-gray-200 bg-gray-50 p-3 space-y-1 text-sm">
+          <div><span className="text-gray-500">Username:</span> <strong>{resetResult.username}</strong></div>
+          <div className="flex items-center justify-between gap-2">
+            <span><span className="text-gray-500">Password:</span> <strong className="font-mono">{resetResult.password}</strong></span>
+            <Button size="sm" variant="secondary" onClick={copyPassword}>Salin</Button>
+          </div>
+        </div>
+        {resetResult.auto && (
+          <p className="text-xs text-amber-600 mt-2">Password dibuat otomatis — sarankan pengguna menggantinya setelah login.</p>
+        )}
+        <p className="text-xs text-gray-400 mt-2">Password tidak dapat dilihat lagi setelah modal ini ditutup.</p>
+        <div className="flex justify-end mt-4">
+          <Button onClick={close}>Selesai</Button>
+        </div>
+      </Modal>
+    );
+  }
+
   return (
-    <Modal isOpen={!!resetTarget} onClose={() => setResetTarget(null)} title="Reset Password" size="sm">
+    <Modal isOpen={!!resetTarget} onClose={close} title="Reset Password" size="sm">
       <p className="text-sm text-gray-600 mb-3">
         Reset password untuk <strong>{resetTarget?.full_name}</strong> (@{resetTarget?.username}).
       </p>
@@ -185,10 +221,10 @@ function ResetModal({ resetTarget, setResetTarget, newPassword, setNewPassword, 
         placeholder="mis. Absensi2026!"
       />
       <p className="text-xs text-gray-400 mt-2">
-        Password hasil reset akan ditampilkan sekali di notifikasi — catat segera.
+        Minimal 6 karakter. Password baru akan ditampilkan setelah reset — catat atau salin.
       </p>
       <div className="flex justify-end gap-2 mt-4">
-        <Button variant="secondary" onClick={() => setResetTarget(null)}>Batal</Button>
+        <Button variant="secondary" onClick={close}>Batal</Button>
         <Button loading={saving} onClick={handleReset}>Reset Password</Button>
       </div>
     </Modal>
@@ -222,6 +258,7 @@ export default function AbsensiUsers() {
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [resetTarget, setResetTarget] = useState(null);
   const [newPassword, setNewPassword] = useState('');
+  const [resetResult, setResetResult] = useState(null);
 
   const fetchUsers = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
@@ -296,11 +333,15 @@ export default function AbsensiUsers() {
     if (!resetTarget) return;
     setSaving(true);
     try {
-      const res = await absensiApi.post(`/users/${resetTarget.id}/reset-password`, { password: newPassword || undefined });
-      const generated = res.data.data?.password;
-      toast.success(generated ? `Password baru: ${generated} (catat sekarang!)` : 'Password direset');
-      setResetTarget(null);
+      const res = await absensiApi.post(`/users/${resetTarget.id}/reset-password`, { new_password: newPassword || undefined });
+      // Tampilkan password di modal (bukan toast yang cepat hilang) agar bisa dicatat/disalin.
+      setResetResult({
+        username: res.data.data?.username || resetTarget.username,
+        password: res.data.data?.new_password || '',
+        auto: !newPassword,
+      });
       setNewPassword('');
+      toast.success(res.data.message || 'Password berhasil direset');
     } catch (err) {
       toast.error(err.response?.data?.message || 'Gagal reset password');
     } finally {
@@ -352,6 +393,7 @@ export default function AbsensiUsers() {
         resetTarget={resetTarget} setResetTarget={setResetTarget}
         newPassword={newPassword} setNewPassword={setNewPassword}
         saving={saving} handleReset={handleReset}
+        resetResult={resetResult} setResetResult={setResetResult}
       />
       <DeleteModal
         deleteTarget={deleteTarget} setDeleteTarget={setDeleteTarget}
