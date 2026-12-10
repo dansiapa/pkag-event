@@ -21,7 +21,21 @@ const operators = [
   { value: 'not_equals', label: 'tidak sama dengan (not equals)' },
   { value: 'includes', label: 'mengandung (includes)' },
   { value: 'not_includes', label: 'tidak mengandung (not includes)' },
+  { value: 'filled', label: 'jika diisi (filled)' },
+  { value: 'not_filled', label: 'jika tidak diisi (empty)' },
 ];
+
+// Operator yang tidak butuh nilai pembanding (cukup cek ada/tidaknya jawaban).
+const NO_VALUE_OPERATORS = ['filled', 'not_filled'];
+const needsValue = (op) => !NO_VALUE_OPERATORS.includes(op || 'equals');
+
+/** Teks ringkas syarat section untuk header, mis. "= Ya", "diisi". */
+const conditionSummary = (op, value) => {
+  if (op === 'filled') return 'diisi';
+  if (op === 'not_filled') return 'tidak diisi';
+  const sym = { equals: '=', not_equals: '≠', includes: 'mengandung', not_includes: 'tidak mengandung' }[op || 'equals'] || '=';
+  return `${sym} ${value || '(belum diisi)'}`;
+};
 
 /**
  * Ringkas teks menjadi satu baris — dipakai untuk elemen HTML yang collapse
@@ -236,7 +250,7 @@ export default function AdminForms() {
     (form.sections || []).forEach((sec, sIdx) => {
       if (sIdx >= beforeSectionIdx) return;
       sec.fields.forEach((f, fIdx) => {
-        if (isAnswerable(f)) out.push({ key: `${sIdx}:${fIdx}`, field: f, sectionIdx: sIdx, label: `${sec.title_id || `Section ${sIdx + 1}`} â€º ${f.label_id || `Pertanyaan #${fIdx + 1}`}` });
+        if (isAnswerable(f)) out.push({ key: `${sIdx}:${fIdx}`, field: f, sectionIdx: sIdx, label: `${sec.title_id || `Section ${sIdx + 1}`} › ${f.label_id || `Pertanyaan #${fIdx + 1}`}` });
       });
     });
     return out;
@@ -255,7 +269,7 @@ export default function AdminForms() {
       const sec = sections[s];
       const hasCond = sec.condition_field_id !== null && sec.condition_field_id !== undefined && sec.condition_field_id !== '';
       if (!hasCond) { toast.error(`Section "${sec.title_id}" belum punya syarat pembuka. Pilih pertanyaan pemicunya.`); return; }
-      if (sec.condition_value === '' || sec.condition_value === null || sec.condition_value === undefined) {
+      if (needsValue(sec.condition_operator) && (sec.condition_value === '' || sec.condition_value === null || sec.condition_value === undefined)) {
         toast.error(`Nilai syarat untuk Section "${sec.title_id}" belum diisi`); return;
       }
     }
@@ -530,7 +544,7 @@ function SectionCard({ sIdx, sec, sections, fieldTypes, updateSection, removeSec
           {!isFirst && (
             <span className="text-xs text-amber-800 whitespace-pre-wrap break-words">
               {srcField
-                ? <>Terbuka jika <strong>{srcField.label_id || `Pertanyaan #${srcF + 1}`}</strong> = <strong>{sec.condition_value || '(belum diisi)'}</strong></>
+                ? <>Terbuka jika <strong>{srcField.label_id || `Pertanyaan #${srcF + 1}`}</strong> <strong>{conditionSummary(sec.condition_operator, sec.condition_value)}</strong></>
                 : 'Belum punya syarat pembuka'}
             </span>
           )}
@@ -582,12 +596,23 @@ function SectionCard({ sIdx, sec, sections, fieldTypes, updateSection, removeSec
                 </select>
                 <select
                   value={sec.condition_operator || 'equals'}
-                  onChange={e => updateSection(sIdx, 'condition_operator', e.target.value)}
+                  onChange={e => {
+                    const op = e.target.value;
+                    updateSection(sIdx, 'condition_operator', op);
+                    // Operator "diisi / tidak diisi" tidak memakai nilai: kosongkan agar tidak tersimpan nilai basi.
+                    if (!needsValue(op)) updateSection(sIdx, 'condition_value', '');
+                  }}
                   className="px-2 py-1 border rounded text-sm"
                 >
                   {operators.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
                 </select>
-                {srcHasOptions ? (
+                {!needsValue(sec.condition_operator) ? (
+                  <p className="px-2 py-1 text-xs text-amber-800 self-center">
+                    {sec.condition_operator === 'filled'
+                      ? 'Section terbuka bila pertanyaan ini dijawab (apa pun jawabannya).'
+                      : 'Section terbuka bila pertanyaan ini dibiarkan kosong.'}
+                  </p>
+                ) : srcHasOptions ? (
                   <select
                     value={sec.condition_value || ''}
                     onChange={e => updateSection(sIdx, 'condition_value', e.target.value)}

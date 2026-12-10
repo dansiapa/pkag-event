@@ -21,11 +21,14 @@ const generateSlug = (title) => {
 //
 // Kondisi hanya valid bila menunjuk ke field SEBELUMNYA (num < index), sehingga referensi
 // ke diri sendiri atau ke field setelahnya otomatis ditolak.
-const VALID_OPERATORS = ['equals', 'not_equals', 'includes', 'not_includes'];
+const VALID_OPERATORS = ['equals', 'not_equals', 'includes', 'not_includes', 'filled', 'not_filled'];
+// Operator yang cukup mengecek ada/tidaknya jawaban — tidak butuh nilai pembanding.
+const NO_VALUE_OPERATORS = ['filled', 'not_filled'];
 const resolveCondition = (f, index, insertedIds) => {
   const raw = f.condition_field_id;
   if (raw === null || raw === undefined || raw === '') return null;
-  if (f.condition_value === null || f.condition_value === undefined || f.condition_value === '') return null;
+  const noValue = NO_VALUE_OPERATORS.includes(f.condition_operator);
+  if (!noValue && (f.condition_value === null || f.condition_value === undefined || f.condition_value === '')) return null;
 
   const num = Number(raw);
   if (!Number.isInteger(num)) return null;
@@ -38,7 +41,9 @@ const resolveCondition = (f, index, insertedIds) => {
   if (!fieldId) return null;
 
   const operator = VALID_OPERATORS.includes(f.condition_operator) ? f.condition_operator : 'equals';
-  const value = Array.isArray(f.condition_value) ? f.condition_value.join(',') : String(f.condition_value);
+  const value = noValue
+    ? ''
+    : (Array.isArray(f.condition_value) ? f.condition_value.join(',') : String(f.condition_value));
 
   return { fieldId, operator, value };
 };

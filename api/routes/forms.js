@@ -106,12 +106,14 @@ router.post('/:slug/submit', sanitizeAll, async (req, res) => {
         : field.condition_field_id;
       if (condId === null || condId === undefined || condId === '') return true;
 
+      const operator = field.condition_operator || (inherited ? inherited.condition_operator : null) || 'equals';
+      // 'filled' / 'not_filled' hanya cek ada/tidaknya jawaban, tanpa nilai pembanding.
+      const noValue = operator === 'filled' || operator === 'not_filled';
+
       const expected = (field.condition_value === null || field.condition_value === undefined || field.condition_value === '')
         ? (inherited ? inherited.condition_value : '')
         : field.condition_value;
-      if (expected === null || expected === undefined || expected === '') return true;
-
-      const operator = field.condition_operator || (inherited ? inherited.condition_operator : null) || 'equals';
+      if (!noValue && (expected === null || expected === undefined || expected === '')) return true;
 
       let source = fields.find(f => String(f.id) === String(condId));
       if (!source) source = fields[Number(condId)];
@@ -121,10 +123,13 @@ router.post('/:slug/submit', sanitizeAll, async (req, res) => {
       const asArray = Array.isArray(raw)
         ? raw.map(String)
         : (raw === undefined || raw === null || raw === '' ? [] : [String(raw)]);
-      const exp = String(expected).trim().toLowerCase();
+      const exp = String(expected ?? '').trim().toLowerCase();
       const norm = asArray.map(v => v.trim().toLowerCase());
+      const isFilled = norm.some(v => v !== '');
 
       switch (operator) {
+        case 'filled': return isFilled;
+        case 'not_filled': return !isFilled;
         case 'not_equals': return !norm.includes(exp);
         case 'includes': return norm.some(v => v.includes(exp));
         case 'not_includes': return !norm.some(v => v.includes(exp));
