@@ -40,7 +40,7 @@ router.get('/', async (req, res) => {
       SELECT id, slug, name_id, name_en, description_id, description_en,
              event_date, event_end_date, location, location_url, poster_path,
              total_tickets, available_tickets, registration_open,
-             restrict_email, max_ticket_per_person, internal_astra, created_at
+             restrict_email, max_ticket_per_person, internal_astra, consumption_enabled, event_concept, natal_anak_enabled, created_at
       FROM events WHERE is_active = 1 ORDER BY event_date ASC
     `).all();
     
@@ -59,7 +59,7 @@ router.get('/:slug', async (req, res) => {
       SELECT id, slug, name_id, name_en, description_id, description_en,
              event_date, event_end_date, location, location_url, poster_path,
              total_tickets, available_tickets, registration_open,
-             restrict_email, max_ticket_per_person, internal_astra, created_at
+             restrict_email, max_ticket_per_person, internal_astra, consumption_enabled, event_concept, natal_anak_enabled, created_at
       FROM events WHERE slug = ? AND is_active = 1
     `).get(slug);
     

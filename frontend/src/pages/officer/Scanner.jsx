@@ -8,7 +8,9 @@ import api from '../../utils/api';
 
 export default function Scanner() {
   const navigate = useNavigate();
-  const { checkAuth, logout } = useAuthStore();
+  const { checkAuth, logout, user } = useAuthStore();
+  // Usher hanya boleh di scanner — tidak ada tombol kembali ke panel admin.
+  const isUsher = user?.role === 'usher';
   const [scanning, setScanning] = useState(false);
   const [result, setResult] = useState(null);
   const [events, setEvents] = useState([]);
@@ -29,6 +31,18 @@ export default function Scanner() {
   const scannerRef = useRef(null);
 
   const activeSession = sessions.find(s => String(s.id) === String(sessionId));
+
+  // Mode Konsumsi hanya tersedia bila diaktifkan di pengaturan event.
+  // Belum pilih event -> tetap tampil; nilai kosong (data lama) dianggap aktif.
+  const currentEvent = events.find(e => String(e.id) === String(selectedEvent));
+  const consumptionAllowed = !currentEvent
+    || currentEvent.consumption_enabled === undefined
+    || currentEvent.consumption_enabled === null
+    || Number(currentEvent.consumption_enabled) === 1;
+
+  useEffect(() => {
+    if (!consumptionAllowed && mode === 'consumption') { setMode('checkin'); setResult(null); }
+  }, [consumptionAllowed, mode]);
 
   useEffect(() => { checkAuth(); }, []);
   
@@ -162,6 +176,8 @@ export default function Scanner() {
           setResult({ type: 'warning', data: d?.data, message: d?.message || 'Sudah diambil konsumsi' });
         } else if (d?.status === 'not_registered') {
           setResult({ type: 'error', data: d?.data, message: d?.message || 'Barcode belum terdaftar' });
+        } else if (d?.status === 'disabled') {
+          setResult({ type: 'error', data: null, message: d?.message || 'Scan konsumsi tidak aktif untuk event ini' });
         } else if (d?.status === 'closed') {
           setResult({ type: 'error', data: null, message: d?.message || 'Sesi sudah ditutup' });
         } else {
@@ -223,9 +239,11 @@ export default function Scanner() {
   return (
     <div className="min-h-screen bg-slate-50">
       <div className="bg-white border-b border-slate-200 px-4 py-3 flex items-center gap-3">
-        <Link to="/admin" className="p-2 hover:bg-slate-100 rounded-lg">
-          <ArrowLeftIcon className="w-5 h-5 text-slate-600" />
-        </Link>
+        {!isUsher && (
+          <Link to="/admin" className="p-2 hover:bg-slate-100 rounded-lg">
+            <ArrowLeftIcon className="w-5 h-5 text-slate-600" />
+          </Link>
+        )}
         <h1 className="font-semibold text-slate-900">
           {mode === 'consumption' ? 'Scan Konsumsi' : 'Scanner Check-in'}
         </h1>
@@ -241,7 +259,7 @@ export default function Scanner() {
 
       <div className="max-w-lg mx-auto p-4">
         {/* Mode toggle: kehadiran vs konsumsi */}
-        <div className="grid grid-cols-2 gap-2 mb-4">
+        <div className={`grid ${consumptionAllowed ? 'grid-cols-2' : 'grid-cols-1'} gap-2 mb-4`}>
           <button
             type="button"
             onClick={() => { setMode('checkin'); setResult(null); }}
@@ -253,17 +271,19 @@ export default function Scanner() {
           >
             Kehadiran
           </button>
-          <button
-            type="button"
-            onClick={() => { setMode('consumption'); setResult(null); }}
-            className={`px-4 py-3 rounded-lg text-sm font-semibold border transition-colors ${
-              mode === 'consumption'
-                ? 'bg-[#002B5C] text-white border-[#002B5C]'
-                : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'
-            }`}
-          >
-            Konsumsi
-          </button>
+          {consumptionAllowed && (
+            <button
+              type="button"
+              onClick={() => { setMode('consumption'); setResult(null); }}
+              className={`px-4 py-3 rounded-lg text-sm font-semibold border transition-colors ${
+                mode === 'consumption'
+                  ? 'bg-[#002B5C] text-white border-[#002B5C]'
+                  : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'
+              }`}
+            >
+              Konsumsi
+            </button>
+          )}
         </div>
         {/* HTTPS Warning */}
         {!isHttps && (
@@ -437,7 +457,7 @@ export default function Scanner() {
         {mode === 'checkin' && recentCheckins.length > 0 && (
           <Card className="p-4">
             <div className="flex items-center gap-2 mb-3">
-              <Users className="w-4 h-4 text-slate-500" />
+              <UsersIcon className="w-4 h-4 text-slate-500" />
               <h3 className="font-medium text-slate-700">Check-in Terakhir</h3>
             </div>
             <div className="space-y-2 max-h-48 overflow-y-auto">

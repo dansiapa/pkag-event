@@ -1,6 +1,6 @@
 import express from 'express';
 import db from '../database/db.js';
-import { authenticateToken, requireOfficer } from '../middleware/auth.js';
+import { authenticateToken, requireOfficer, requireUsher } from '../middleware/auth.js';
 import { handleValidationErrors } from '../middleware/validator.js';
 import { validators } from '../middleware/validators.js';
 
@@ -38,10 +38,10 @@ async function findTicketWithRegistration(code) {
   return { ticket: ticket || null, registration, total };
 }
 
-// POST /api/checkin/:eventId/:code - Officer: Check in by ticket code for specific event
+// POST /api/checkin/:eventId/:code - Admin/Officer/Usher: Check in by ticket code for specific event
 router.post('/:eventId/:code',
   authenticateToken,
-  requireOfficer,
+  requireUsher,
   validators.ticketCode,
   handleValidationErrors,
   async (req, res) => {
@@ -216,7 +216,7 @@ router.post('/undo/:eventId/:code',
 // GET /api/checkin/stats/:eventId - Officer: Get check-in stats
 // Statistik dihitung per TIKET (bukan per pendaftaran) supaya akurat saat satu
 // orang punya beberapa tiket — tiap tiket dihitung sebagai satu kehadiran.
-router.get('/stats/:eventId', authenticateToken, requireOfficer, async (req, res) => {
+router.get('/stats/:eventId', authenticateToken, requireUsher, async (req, res) => {
   try {
     const { eventId } = req.params;
     

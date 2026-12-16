@@ -14,6 +14,13 @@ import config from '../config.js';
 
 const router = express.Router();
 
+// Konsep event: teks bebas (saran di form: "Natal Astra"). Kosong -> NULL.
+const normalizeConcept = (v) => {
+  const s = typeof v === 'string' ? v.trim().slice(0, 100) : '';
+  return s || null;
+};
+const isNatalAstra = (concept) => (concept || '').trim().toLowerCase() === 'natal astra';
+
 // POST /api/events - Admin: Create event
 router.post('/',
   authenticateToken, requireAdmin, uploadLimiter,
@@ -23,7 +30,8 @@ router.post('/',
     try {
       const { name_id, name_en, description_id, description_en,
         event_date, event_end_date, location, location_url, total_tickets,
-        restrict_email, max_ticket_per_person, internal_astra } = req.body;
+        restrict_email, max_ticket_per_person, internal_astra, consumption_enabled,
+        event_concept, natal_anak_enabled } = req.body;
       
       if (!name_id || !name_en || !event_date) {
         return res.status(400).json({ success: false, message: 'Name and date required' });
@@ -53,15 +61,22 @@ router.post('/',
       const restrictEmail = toBool(restrict_email, false) ? 1 : 0;
       const maxPerPerson = toInt(max_ticket_per_person, { min: 1, max: 50, fallback: 2 });
       const internalAstra = toBool(internal_astra, false) ? 1 : 0;
+      // Scan konsumsi: event baru default nonaktif kecuali admin mencentangnya.
+      const consumptionEnabled = toBool(consumption_enabled, false) ? 1 : 0;
+      const concept = normalizeConcept(event_concept);
+      // Natal Anak hanya berlaku untuk konsep "Natal Astra".
+      const natalAnak = isNatalAstra(concept) && toBool(natal_anak_enabled, false) ? 1 : 0;
 
       const result = await db.prepare(`
         INSERT INTO events (slug, name_id, name_en, description_id, description_en,
           event_date, event_end_date, location, location_url, poster_path,
-          total_tickets, available_tickets, restrict_email, max_ticket_per_person, internal_astra, created_by)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          total_tickets, available_tickets, restrict_email, max_ticket_per_person, internal_astra,
+          consumption_enabled, event_concept, natal_anak_enabled, created_by)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(slug, name_id, name_en, description_id || null, description_en || null,
         event_date, event_end_date || null, location || null, location_url || null,
-        posterPath, tickets, tickets, restrictEmail, maxPerPerson, internalAstra, req.user.id);
+        posterPath, tickets, tickets, restrictEmail, maxPerPerson, internalAstra,
+        consumptionEnabled, concept, natalAnak, req.user.id);
       
       res.status(201).json({ success: true, message: 'Event created', data: { id: result.lastInsertRowid, slug } });
     } catch (err) {
@@ -102,6 +117,24 @@ router.put('/:id',
       if (req.body.internal_astra !== undefined) {
         setClause.push('internal_astra = ?');
         values.push(toBool(req.body.internal_astra) ? 1 : 0);
+      }
+      if (req.body.consumption_enabled !== undefined) {
+        setClause.push('consumption_enabled = ?');
+        values.push(toBool(req.body.consumption_enabled) ? 1 : 0);
+      }
+      if (req.body.event_concept !== undefined || req.body.natal_anak_enabled !== undefined) {
+        const concept = req.body.event_concept !== undefined
+          ? normalizeConcept(req.body.event_concept)
+          : existing.event_concept;
+        if (req.body.event_concept !== undefined) {
+          setClause.push('event_concept = ?');
+          values.push(concept);
+        }
+        const wantNatalAnak = req.body.natal_anak_enabled !== undefined
+          ? toBool(req.body.natal_anak_enabled)
+          : !!Number(existing.natal_anak_enabled);
+        setClause.push('natal_anak_enabled = ?');
+        values.push(isNatalAstra(concept) && wantNatalAnak ? 1 : 0);
       }
       if (req.body.max_ticket_per_person !== undefined) {
         setClause.push('max_ticket_per_person = ?');

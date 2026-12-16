@@ -113,6 +113,9 @@ CREATE TABLE IF NOT EXISTS events (
     is_active INTEGER DEFAULT 1,
     registration_open INTEGER DEFAULT 1,
     restrict_email INTEGER DEFAULT 0,
+    consumption_enabled INTEGER DEFAULT 1,
+    event_concept TEXT,
+    natal_anak_enabled INTEGER DEFAULT 0,
     max_ticket_per_person INTEGER DEFAULT 2,
     created_by INTEGER,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -370,6 +373,23 @@ export async function initDatabase() {
   try {
     await client.execute('ALTER TABLE registrations ADD COLUMN attendee_type TEXT');
     console.log('✅ Added registrations.attendee_type column');
+  } catch (e) { /* sudah ada */ }
+
+  // ---- Scan konsumsi bisa diaktifkan/nonaktifkan per event ----
+  // DEFAULT 1: event lama tetap bisa scan konsumsi seperti sebelumnya.
+  try {
+    await client.execute('ALTER TABLE events ADD COLUMN consumption_enabled INTEGER DEFAULT 1');
+    console.log('✅ Added events.consumption_enabled column');
+  } catch (e) { /* sudah ada */ }
+
+  // ---- Konsep event (mis. "Natal Astra") + opsi Natal Anak ----
+  try {
+    await client.execute('ALTER TABLE events ADD COLUMN event_concept TEXT');
+    console.log('✅ Added events.event_concept column');
+  } catch (e) { /* sudah ada */ }
+  try {
+    await client.execute('ALTER TABLE events ADD COLUMN natal_anak_enabled INTEGER DEFAULT 0');
+    console.log('✅ Added events.natal_anak_enabled column');
   } catch (e) { /* sudah ada */ }
 
   // ---- Sesi: build_id untuk logout paksa saat redeploy ----
