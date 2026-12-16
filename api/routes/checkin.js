@@ -3,6 +3,8 @@ import db from '../database/db.js';
 import { authenticateToken, requireOfficer, requireUsher } from '../middleware/auth.js';
 import { handleValidationErrors } from '../middleware/validator.js';
 import { validators } from '../middleware/validators.js';
+import { decodeHtml } from '../utils/entities.js';
+import { isNatalRegistration } from '../utils/natal.js';
 
 const router = express.Router();
 
@@ -37,6 +39,142 @@ async function findTicketWithRegistration(code) {
   }
   return { ticket: ticket || null, registration, total };
 }
+
+/** Nama yang tersimpan ter-escape HTML oleh sanitizer — kembalikan apa adanya. */
+const plain = (v) => (v == null ? v : decodeHtml(v));
+
+// GET /api/checkin/lookup/:eventId/:code?session_id= - Usher: buka satu QR
+// Mengembalikan pendaftaran + SEMUA tiket/peserta di dalamnya (Natal: 1 QR = s/d 5 orang)
+// beserta status check-in (dan status konsumsi bila session_id diisi), supaya usher
+// bisa check-in per orang. Tidak mengubah data apa pun.
+router.get('/lookup/:eventId/:code',
+  authenticateToken,
+  requireUsher,
+  validators.ticketCode,
+  handleValidationErrors,
+  async (req, res) => {
+    try {
+      const { eventId, code } = req.params;
+      const found = await findTicketWithRegistration(code);
+      if (!found) {
+        return res.status(404).json({ success: false, message: 'Tiket tidak ditemukan', status: 'invalid' });
+      }
+      const { registration: r } = found;
+      if (r.event_id !== parseInt(eventId)) {
+        return res.status(400).json({
+          success: false,
+          message: `Tiket bukan untuk event ini (${plain(r.name_id || r.name_en)})`,
+          status: 'wrong_event',
+        });
+      }
+      if (r.status === 'cancelled') {
+        return res.status(400).json({ success: false, message: 'Tiket sudah dibatalkan', status: 'cancelled' });
+      }
+
+      const event = await db.prepare('SELECT event_concept, natal_anak_enabled FROM events WHERE id = ?').get(r.event_id);
+
+      let tickets = await db.prepare(`
+        SELECT ticket_code, ticket_no, attendee_name, category, relation, age,
+               status, check_in_status, checked_in_at
+        FROM event_tickets
+        WHERE registration_id = ? AND status != 'cancelled'
+        ORDER BY ticket_no
+      `).all(r.id);
+      // Data lama tanpa baris tiket: anggap satu tiket atas nama pendaftar.
+      if (!tickets.length) {
+        tickets = [{
+          ticket_code: r.ticket_code, ticket_no: 1, attendee_name: r.full_name, category: null,
+          relation: null, age: null, status: r.status, check_in_status: r.check_in_status,
+          checked_in_at: r.checked_in_at,
+        }];
+      }
+
+      // Status konsumsi per tiket untuk sesi yang dipilih usher.
+      const sessionId = req.query.session_id ? parseInt(req.query.session_id) : null;
+      const consumption = {};
+      if (sessionId) {
+        const codes = tickets.map(t => t.ticket_code);
+        const rows = await db.prepare(`
+          SELECT ticket_code, status, consumed_at FROM consumption_entries
+          WHERE session_id = ? AND ticket_code IN (${codes.map(() => '?').join(',')})
+        `).all(sessionId, ...codes);
+        rows.forEach(row => { consumption[row.ticket_code] = row; });
+      }
+
+      res.json({
+        success: true,
+        data: {
+          scanned_code: code,
+          natal: isNatalRegistration(event || {}),
+          registration: {
+            ticket_code: r.ticket_code,
+            full_name: plain(r.full_name),
+            email: r.email,
+            organization: plain(r.organization),
+            division: plain(r.division),
+          },
+          tickets: tickets.map(t => ({
+            ticket_code: t.ticket_code,
+            ticket_no: t.ticket_no,
+            attendee_name: plain(t.attendee_name),
+            category: t.category,
+            relation: plain(t.relation),
+            age: t.age,
+            check_in_status: t.check_in_status,
+            checked_in_at: t.checked_in_at,
+            // null = belum didaftarkan admin ke sesi konsumsi ini
+            consumption: sessionId ? (consumption[t.ticket_code]?.status || null) : undefined,
+          })),
+        },
+      });
+    } catch (err) {
+      console.error('Check-in lookup error:', err);
+      res.status(500).json({ success: false, message: 'Server error' });
+    }
+  }
+);
+
+// GET /api/checkin/search/:eventId?q= - Usher: cari pendaftaran (input manual)
+// berdasarkan nama pendaftar, nama peserta, email, atau kode tiket.
+router.get('/search/:eventId', authenticateToken, requireUsher, async (req, res) => {
+  try {
+    const eventId = parseInt(req.params.eventId);
+    const q = String(req.query.q || '').trim().slice(0, 100);
+    if (!eventId || q.length < 2) return res.json({ success: true, data: [] });
+    const like = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+
+    const rows = await db.prepare(`
+      SELECT r.ticket_code, r.full_name, r.email, r.ticket_count,
+        (SELECT COUNT(*) FROM event_tickets t WHERE t.registration_id = r.id AND t.status != 'cancelled') AS n_tickets,
+        (SELECT COUNT(*) FROM event_tickets t WHERE t.registration_id = r.id AND t.check_in_status = 'checked_in') AS n_checked
+      FROM registrations r
+      WHERE r.event_id = ? AND r.status = 'confirmed' AND (
+        r.full_name LIKE ? ESCAPE '\\' OR r.email LIKE ? ESCAPE '\\' OR r.ticket_code LIKE ? ESCAPE '\\'
+        OR EXISTS (
+          SELECT 1 FROM event_tickets t
+          WHERE t.registration_id = r.id
+            AND (t.attendee_name LIKE ? ESCAPE '\\' OR t.ticket_code LIKE ? ESCAPE '\\')
+        )
+      )
+      ORDER BY r.full_name
+      LIMIT 20
+    `).all(eventId, like, like, like, like, like);
+
+    res.json({
+      success: true,
+      data: rows.map(r => ({
+        ticket_code: r.ticket_code,
+        full_name: plain(r.full_name),
+        email: r.email,
+        tickets: Number(r.n_tickets) || Number(r.ticket_count) || 1,
+        checked_in: Number(r.n_checked) || 0,
+      })),
+    });
+  } catch (err) {
+    console.error('Check-in search error:', err);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
 
 // POST /api/checkin/:eventId/:code - Admin/Officer/Usher: Check in by ticket code for specific event
 router.post('/:eventId/:code',
