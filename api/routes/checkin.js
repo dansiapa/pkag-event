@@ -145,6 +145,8 @@ router.post('/:eventId/:code',
           checked_in_at: now,
           ticket_no: ticketNo,
           ticket_count: total,
+          attendee_name: ticket?.attendee_name || null,
+          category: ticket?.category || null,
         }
       });
     } catch (err) {

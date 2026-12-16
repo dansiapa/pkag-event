@@ -1,18 +1,50 @@
 import { useState, useEffect } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeftIcon, CheckIcon, CalendarIcon, MapPinIcon, MinusIcon, PlusIcon, CopyIcon, DownloadIcon, MailIcon, AlertCircleIcon } from '../../components/icons';
 import { useLanguageStore } from '../../hooks/useLanguage';
 import { Navbar } from '../../components/Navbar';
 import { Button, Input, Loading, toast } from '../../components/ui';
 import api from '../../utils/api';
+import NatalParticipants, { validateGroup, toPayload, CATEGORY } from './NatalParticipants';
+
+const isNatalEvent = (ev) =>
+  String(ev?.event_concept || '').trim().toLowerCase() === 'natal astra' && Number(ev?.natal_anak_enabled) === 1;
 
 // Email yang domainnya tidak diizinkan. Daftar domain yang benar SENGAJA
 // tidak ditampilkan ke peserta — cukup informasi bahwa email tidak bisa dipakai.
 const EMAIL_NOT_ALLOWED_MSG = 'Email tidak dapat digunakan untuk event ini';
 
+// Isian form disimpan di localStorage per event, supaya tidak hilang saat
+// halaman di-refresh / tab tertutup. Dihapus setelah berhasil daftar.
+const DRAFT_TTL = 7 * 24 * 60 * 60 * 1000; // 7 hari
+const EMPTY_FORM = { full_name: '', email: '', phone: '', organization: '', ticket_count: 1, attendee_type: '' };
+const draftKeyFor = (slug) => `pkag-reg-draft:${slug}`;
+
+function loadDraft(key) {
+  try {
+    const d = JSON.parse(localStorage.getItem(key) || 'null');
+    if (!d || typeof d !== 'object' || Date.now() - (d.savedAt || 0) > DRAFT_TTL) {
+      localStorage.removeItem(key);
+      return null;
+    }
+    return d;
+  } catch {
+    return null;
+  }
+}
+
+function clearDraft(key) {
+  try {
+    localStorage.removeItem(key);
+    localStorage.removeItem(`${key}:editor`);
+  } catch { /* storage tidak tersedia */ }
+}
+
 export default function Register() {
   const { slug } = useParams();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const accessKey = searchParams.get('k') || '';
   const { language } = useLanguageStore();
   const [event, setEvent] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -20,9 +52,40 @@ export default function Register() {
   const [success, setSuccess] = useState(null);
   const [errors, setErrors] = useState({});
   const [settings, setSettings] = useState({});
-  const [form, setForm] = useState({ full_name: '', email: '', phone: '', organization: '', ticket_count: 1, attendee_type: '' });
+  const draftKey = draftKeyFor(slug);
+  const [savedDraft] = useState(() => loadDraft(draftKey));
+  const [form, setForm] = useState(() => ({ ...EMPTY_FORM, ...(savedDraft?.form || {}) }));
   // Prefix email yang diizinkan (diambil bila event membatasi prefix ATAU internal Astra)
   const [allowedPrefixes, setAllowedPrefixes] = useState([]);
+  // Registrasi Natal: daftar peserta (index 0 = pendaftar sendiri).
+  const [participants, setParticipants] = useState(() =>
+    Array.isArray(savedDraft?.participants) && savedDraft.participants.length
+      ? savedDraft.participants
+      : [{ category: 'dewasa' }]);
+  const [division, setDivision] = useState(() => savedDraft?.division || '');
+  const [editingParticipant, setEditingParticipant] = useState(false);
+  const [draftRestored, setDraftRestored] = useState(!!savedDraft);
+  // Dinaikkan saat "Kosongkan form" supaya kartu peserta ikut di-reset.
+  const [resetCount, setResetCount] = useState(0);
+
+  // Simpan isian setiap kali berubah (selama belum berhasil daftar).
+  useEffect(() => {
+    if (success) return;
+    try {
+      localStorage.setItem(draftKey, JSON.stringify({ form, participants, division, savedAt: Date.now() }));
+    } catch { /* storage penuh / diblokir — abaikan */ }
+  }, [draftKey, form, participants, division, success]);
+
+  const resetDraft = () => {
+    clearDraft(draftKey);
+    setForm(EMPTY_FORM);
+    setParticipants([{ category: 'dewasa' }]);
+    setDivision('');
+    setErrors({});
+    setEditingParticipant(false);
+    setDraftRestored(false);
+    setResetCount((n) => n + 1);
+  };
 
   useEffect(() => {
     Promise.all([api.get(`/events/${slug}`), api.get('/settings')])
@@ -44,9 +107,15 @@ export default function Register() {
   // Batas tiket mengikuti pengaturan event (default 2 seperti sebelumnya).
   const maxPerPerson = Math.min(Math.max(event?.max_ticket_per_person || 2, 1), 50);
   const isInternalAstra = !!event?.internal_astra;
+  const natalMode = isNatalEvent(event);
+  // Sisa kuota Natal Anak (null = tidak diketahui).
+  const anakLeft = natalMode && event?.natal_anak_quota != null
+    ? Math.max(Number(event.natal_anak_quota) - Number(event.natal_anak_used || 0), 0)
+    : null;
   // Prefix email hanya diwajibkan untuk "Karyawan Astra" (bukan pekerja gedung),
   // atau bila event memang mencentang "Batasi Prefix Email".
-  const requireEmailPrefix = !!event?.restrict_email || (isInternalAstra && form.attendee_type === 'karyawan');
+  // Link registrasi khusus (?k=...) melewati pembatasan ini — kuncinya dicek di server.
+  const requireEmailPrefix = !accessKey && (!!event?.restrict_email || (isInternalAstra && form.attendee_type === 'karyawan'));
 
   const handleChange = (e) => {
     setForm({ ...form, [e.target.name]: e.target.value });
@@ -83,7 +152,13 @@ export default function Register() {
     }
     if (!form.phone.trim()) errs.phone = 'Nomor HP wajib diisi';
     else if (!/^[\d\s+()-]{10,15}$/.test(form.phone.replace(/\s/g, ''))) errs.phone = 'Format nomor HP tidak valid';
-    if (form.ticket_count > maxPerPerson) errs.submit = `Maksimal ${maxPerPerson} tiket per orang`;
+    if (natalMode) {
+      if (editingParticipant) errs.participants = 'Klik "Simpan" pada data peserta yang sedang diisi terlebih dahulu.';
+      else {
+        const g = validateGroup(participants, { anakLeft, adultLeft: event?.available_tickets ?? null });
+        if (g) errs.participants = g;
+      }
+    } else if (form.ticket_count > maxPerPerson) errs.submit = `Maksimal ${maxPerPerson} tiket per orang`;
     setErrors(errs);
     return Object.keys(errs).length === 0;
   };
@@ -93,8 +168,15 @@ export default function Register() {
     if (!validate()) return;
     setSubmitting(true);
     try {
-      const res = await api.post('/registrations', { ...form, event_id: event.id });
-      if (res.data.success) setSuccess(res.data.data);
+      const body = natalMode
+        ? { ...form, event_id: event.id, division, ticket_count: participants.length, participants: toPayload(participants) }
+        : { ...form, event_id: event.id };
+      if (accessKey) body.access_key = accessKey;
+      const res = await api.post('/registrations', body);
+      if (res.data.success) {
+        clearDraft(draftKey);
+        setSuccess(res.data.data);
+      }
     } catch (err) {
       const d = err.response?.data;
       const msg = d?.message || 'Gagal mendaftar';
@@ -104,6 +186,7 @@ export default function Register() {
       if (field === 'email') setErrors({ email: msg });
       else if (field === 'phone') setErrors({ phone: msg });
       else if (field === 'attendee_type') setErrors({ attendee_type: msg });
+      else if (field === 'participants') setErrors({ participants: msg });
       else if (msg.includes('HP') || msg.includes('phone')) setErrors({ phone: msg });
       else setErrors({ submit: msg });
     } finally {
@@ -169,7 +252,26 @@ export default function Register() {
                 <p className="text-sm text-slate-500 mt-1">Berlaku untuk {success.ticket_count} orang</p>
               )}
             </div>
-            {(success.qr_codes?.length > 1 || success.ticket_count > 1) && success.qr_codes ? (
+            {success.single_qr ? (
+              <div className="mb-6">
+                <img src={success.qr_code} alt="QR Code" className="mx-auto w-48 h-48 rounded-lg" />
+                <p className="text-xs text-slate-500 mt-2">
+                  1 QR untuk {success.ticket_count} peserta. Tunjukkan kepada usher saat registrasi ulang.
+                </p>
+                {success.participants?.length > 0 && (
+                  <ul className="mt-4 text-left divide-y divide-slate-100 border border-slate-200 rounded-lg">
+                    {success.participants.map((p, i) => (
+                      <li key={i} className="flex items-center justify-between gap-2 px-3 py-2 text-sm">
+                        <span className="text-slate-800 truncate">{i + 1}. {p.name}</span>
+                        <span className={`shrink-0 px-2 py-0.5 rounded-full border text-xs ${CATEGORY[p.category]?.pill || ''}`}>
+                          {p.category_label}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            ) : (success.qr_codes?.length > 1 || success.ticket_count > 1) && success.qr_codes ? (
               <div className="mb-6">
                 <p className="text-sm font-medium text-slate-700 mb-3">
                   {success.ticket_count} QR Code Tiket
@@ -277,6 +379,14 @@ export default function Register() {
                 </p>
               </div>
               <form onSubmit={handleSubmit} className="space-y-4">
+                {draftRestored && (
+                  <div className="flex items-start justify-between gap-3 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-800">
+                    <span>Isian sebelumnya dipulihkan. Isian form tersimpan otomatis di perangkat ini sampai pendaftaran selesai.</span>
+                    <button type="button" onClick={resetDraft} className="shrink-0 font-semibold underline hover:text-blue-900">
+                      Kosongkan form
+                    </button>
+                  </div>
+                )}
                 <Input 
                   label="Nama Lengkap" 
                   name="full_name" 
@@ -362,16 +472,49 @@ export default function Register() {
                   placeholder="08xxxxxxxxxx"
                   required
                 />
-                <Input 
-                  label="Organisasi / Instansi" 
-                  name="organization" 
-                  value={form.organization} 
-                  onChange={handleChange}
-                  placeholder="Nama organisasi atau instansi"
-                  hint="Opsional"
-                />
-                
-                {/* Ticket Count */}
+                {natalMode ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <Input
+                      label="Asal Perusahaan"
+                      name="organization"
+                      value={form.organization}
+                      onChange={handleChange}
+                      placeholder="mis. PT Astra International"
+                    />
+                    <Input
+                      label="Divisi"
+                      name="division"
+                      value={division}
+                      onChange={(e) => setDivision(e.target.value)}
+                      placeholder="Opsional"
+                    />
+                  </div>
+                ) : (
+                  <Input
+                    label="Organisasi / Instansi"
+                    name="organization"
+                    value={form.organization}
+                    onChange={handleChange}
+                    placeholder="Nama organisasi atau instansi"
+                    hint="Opsional"
+                  />
+                )}
+
+                {natalMode ? (
+                  <div className="pt-2 border-t border-slate-100">
+                    <NatalParticipants
+                      key={resetCount}
+                      draftKey={`${draftKey}:editor`}
+                      value={participants}
+                      onChange={(next) => { setParticipants(next); setErrors((e) => ({ ...e, participants: '' })); }}
+                      registrantName={form.full_name}
+                      error={errors.participants}
+                      anakLeft={anakLeft}
+                      onEditingChange={setEditingParticipant}
+                    />
+                  </div>
+                ) : (
+                /* Ticket Count */
                 <div>
                   <label className="block text-sm font-medium text-slate-700 mb-2">Jumlah Tiket</label>
                   <div className="flex items-center gap-4">
@@ -404,7 +547,8 @@ export default function Register() {
                     </p>
                   )}
                 </div>
-                
+                )}
+
                 {errors.submit && (
                   <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-red-600 text-sm">
                     {errors.submit}

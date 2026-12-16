@@ -9,6 +9,7 @@ import { generateSlug } from '../utils/helpers.js';
 import { toBool, toInt } from '../utils/coerce.js';
 import { uploadToCloudinary, deleteFromCloudinary, getPublicIdFromUrl } from '../utils/cloudinary.js';
 import fs from 'fs';
+import crypto from 'crypto';
 import path from 'path';
 import config from '../config.js';
 
@@ -20,6 +21,8 @@ const normalizeConcept = (v) => {
   return s || null;
 };
 const isNatalAstra = (concept) => (concept || '').trim().toLowerCase() === 'natal astra';
+// Kunci acak untuk link registrasi khusus (tanpa batasan prefix email).
+const newSpecialKey = () => crypto.randomBytes(12).toString('base64url');
 
 // POST /api/events - Admin: Create event
 router.post('/',
@@ -31,7 +34,7 @@ router.post('/',
       const { name_id, name_en, description_id, description_en,
         event_date, event_end_date, location, location_url, total_tickets,
         restrict_email, max_ticket_per_person, internal_astra, consumption_enabled,
-        event_concept, natal_anak_enabled } = req.body;
+        event_concept, natal_anak_enabled, natal_anak_quota } = req.body;
       
       if (!name_id || !name_en || !event_date) {
         return res.status(400).json({ success: false, message: 'Name and date required' });
@@ -66,17 +69,18 @@ router.post('/',
       const concept = normalizeConcept(event_concept);
       // Natal Anak hanya berlaku untuk konsep "Natal Astra".
       const natalAnak = isNatalAstra(concept) && toBool(natal_anak_enabled, false) ? 1 : 0;
+      const anakQuota = natalAnak ? toInt(natal_anak_quota, { min: 0, max: 100000, fallback: 0 }) : 0;
 
       const result = await db.prepare(`
         INSERT INTO events (slug, name_id, name_en, description_id, description_en,
           event_date, event_end_date, location, location_url, poster_path,
           total_tickets, available_tickets, restrict_email, max_ticket_per_person, internal_astra,
-          consumption_enabled, event_concept, natal_anak_enabled, created_by)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          consumption_enabled, event_concept, natal_anak_enabled, natal_anak_quota, special_link_key, created_by)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(slug, name_id, name_en, description_id || null, description_en || null,
         event_date, event_end_date || null, location || null, location_url || null,
         posterPath, tickets, tickets, restrictEmail, maxPerPerson, internalAstra,
-        consumptionEnabled, concept, natalAnak, req.user.id);
+        consumptionEnabled, concept, natalAnak, anakQuota, newSpecialKey(), req.user.id);
       
       res.status(201).json({ success: true, message: 'Event created', data: { id: result.lastInsertRowid, slug } });
     } catch (err) {
@@ -136,6 +140,10 @@ router.put('/:id',
         setClause.push('natal_anak_enabled = ?');
         values.push(isNatalAstra(concept) && wantNatalAnak ? 1 : 0);
       }
+      if (req.body.natal_anak_quota !== undefined) {
+        setClause.push('natal_anak_quota = ?');
+        values.push(toInt(req.body.natal_anak_quota, { min: 0, max: 100000, fallback: 0 }));
+      }
       if (req.body.max_ticket_per_person !== undefined) {
         setClause.push('max_ticket_per_person = ?');
         values.push(toInt(req.body.max_ticket_per_person, { min: 1, max: 50, fallback: 2 }));
@@ -181,6 +189,23 @@ router.put('/:id',
       res.json({ success: true, message: 'Event updated' });
     } catch (err) {
       console.error('Event update error:', err);
+      res.status(500).json({ success: false, message: 'Server error' });
+    }
+  }
+);
+
+// POST /api/events/:id/special-link - Admin: buat / ganti kunci link registrasi khusus.
+// Link lama otomatis tidak berlaku lagi setelah diganti.
+router.post('/:id/special-link', authenticateToken, requireAdmin, validators.idParam, handleValidationErrors,
+  async (req, res) => {
+    try {
+      const existing = await db.prepare('SELECT id, slug FROM events WHERE id = ?').get(req.params.id);
+      if (!existing) return res.status(404).json({ success: false, message: 'Event not found' });
+      const key = newSpecialKey();
+      await db.prepare('UPDATE events SET special_link_key = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(key, existing.id);
+      res.json({ success: true, message: 'Link khusus diperbarui', data: { special_link_key: key, slug: existing.slug } });
+    } catch (err) {
+      console.error('Special link error:', err);
       res.status(500).json({ success: false, message: 'Server error' });
     }
   }

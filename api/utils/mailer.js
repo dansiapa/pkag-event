@@ -44,7 +44,19 @@ const buildTicketBlockHtml = ({ ticketCode, ticketNo, ticketTotal, cid }) => `
   </div>`;
 
 // Bangun HTML email tiket (QR ditampilkan inline via cid:)
-const buildTicketHtml = ({ fullName, eventName, eventDate, location, tickets, ticketCount }) => `
+// Daftar peserta untuk tiket "1 QR banyak peserta" (registrasi Natal).
+const buildParticipantsHtml = (participants) => !participants?.length ? '' : `
+  <div style="margin:0 0 8px;padding:16px;border:1px solid #e2e8f0;border-radius:12px;">
+    <p style="margin:0 0 10px;font-size:13px;font-weight:700;color:#002B5C;">Peserta (${participants.length} orang)</p>
+    <table style="width:100%;border-collapse:collapse;font-size:14px;color:#334155;">
+      ${participants.map((p, i) => `<tr>
+        <td style="padding:4px 0;">${i + 1}. ${escapeHtml(p.name)}</td>
+        <td style="padding:4px 0;text-align:right;color:#64748b;">${escapeHtml(p.category_label)}</td>
+      </tr>`).join('')}
+    </table>
+  </div>`;
+
+const buildTicketHtml = ({ fullName, eventName, eventDate, location, tickets, ticketCount, participants }) => `
 <!DOCTYPE html>
 <html lang="id">
 <head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /></head>
@@ -58,16 +70,19 @@ const buildTicketHtml = ({ fullName, eventName, eventDate, location, tickets, ti
 
       <div style="padding:24px;border-bottom:1px dashed #e2e8f0;">
         <p style="margin:0 0 16px;color:#64748b;font-size:14px;text-align:center;">
-          ${ticketCount > 1
-            ? `Tunjukkan setiap QR code di bawah kepada petugas saat check-in (${ticketCount} tiket).`
-            : 'Tunjukkan QR code ini kepada petugas saat check-in'}
+          ${participants?.length
+            ? `Satu QR code ini berlaku untuk ${participants.length} peserta. Tunjukkan kepada usher saat check-in.`
+            : ticketCount > 1
+              ? `Tunjukkan setiap QR code di bawah kepada petugas saat check-in (${ticketCount} tiket).`
+              : 'Tunjukkan QR code ini kepada petugas saat check-in'}
         </p>
         ${tickets.map(t => buildTicketBlockHtml({
           ticketCode: t.code,
           ticketNo: t.no,
-          ticketTotal: ticketCount,
+          ticketTotal: tickets.length,
           cid: `ticket-qr-${t.no}`,
         })).join('')}
+        ${buildParticipantsHtml(participants)}
       </div>
 
       <div style="padding:24px;">
@@ -100,10 +115,13 @@ const buildTicketHtml = ({ fullName, eventName, eventDate, location, tickets, ti
 </body>
 </html>`;
 
-const buildTicketText = ({ fullName, eventName, eventDate, location, tickets, ticketCount }) => {
+const buildTicketText = ({ fullName, eventName, eventDate, location, tickets, ticketCount, participants }) => {
   const list = (tickets || []).map(t =>
-    ticketCount > 1 ? `Tiket ${t.no} : ${t.code}` : `Kode    : ${t.code}`
-  ).join('\n');
+    (tickets || []).length > 1 ? `Tiket ${t.no} : ${t.code}` : `Kode    : ${t.code}`
+  ).join('\n')
+    + (participants?.length
+      ? '\nPeserta :\n' + participants.map((p, i) => `  ${i + 1}. ${p.name} (${p.category_label})`).join('\n')
+      : '');
   return [
     'E-TIKET ANDA',
     `Event   : ${eventName || '-'}`,
@@ -129,7 +147,7 @@ const buildTicketText = ({ fullName, eventName, eventDate, location, tickets, ti
  * `tickets` = [{ code, no }] — satu entri per tiket. Bila tidak diberikan,
  * diproses sebagai satu tiket dari `ticketCode`.
  */
-export async function sendTicketEmail({ to, fullName, eventName, eventDate, location, tickets, ticketCode, ticketCount = 1 }) {
+export async function sendTicketEmail({ to, fullName, eventName, eventDate, location, tickets, ticketCode, ticketCount = 1, participants = null }) {
   if (!resend) {
     console.warn('Mailer: RESEND_API_KEY belum diset, email tiket dilewati');
     return { sent: false, error: 'Email belum dikonfigurasi (RESEND_API_KEY kosong)' };
@@ -141,7 +159,7 @@ export async function sendTicketEmail({ to, fullName, eventName, eventDate, loca
   const list = (tickets && tickets.length)
     ? tickets.map((t, i) => ({ code: t.code, no: t.no ?? i + 1 }))
     : [{ code: ticketCode, no: 1 }];
-  const payload = { fullName, eventName, eventDate, location, tickets: list, ticketCount };
+  const payload = { fullName, eventName, eventDate, location, tickets: list, ticketCount, participants };
 
   try {
     // Satu buffer QR per tiket, dikirim SEKALI sebagai inline attachment.

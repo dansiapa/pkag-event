@@ -61,6 +61,9 @@ export default function Ticket() {
   const totalTickets = ticket.ticket_count || 1;
   const currentNo = ticket.current_ticket_no || 1;
   const siblingTickets = ticket.tickets || [];
+  // Natal: satu QR untuk semua peserta -> tampilkan daftar nama, bukan QR per tiket.
+  const singleQr = !!ticket.single_qr;
+  const CATEGORY_LABEL = { dewasa: 'Natal Umum / Dewasa', anak: 'Natal Anak', pendamping: 'Pendamping Anak' };
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-blue-600 to-indigo-600">
@@ -77,7 +80,7 @@ export default function Ticket() {
           <div className="p-8 flex flex-col items-center border-b border-dashed">
             {totalTickets > 1 && (
               <p className="mb-3 text-sm font-semibold text-indigo-700">
-                Tiket {currentNo} dari {totalTickets}
+                {singleQr ? `1 QR untuk ${totalTickets} peserta` : `Tiket ${currentNo} dari ${totalTickets}`}
               </p>
             )}
             {ticket.qr_code && (
@@ -96,8 +99,28 @@ export default function Ticket() {
             </div>
           </div>
 
+          {/* Natal: daftar peserta + status kehadiran masing-masing */}
+          {singleQr && siblingTickets.length > 0 && (
+            <div className="px-6 pt-6">
+              <p className="text-sm font-medium text-gray-700 mb-2">Peserta</p>
+              <div className="space-y-1.5">
+                {siblingTickets.map(t => (
+                  <div key={t.ticket_no} className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-sm border border-gray-200">
+                    <span className="min-w-0">
+                      <span className="block truncate text-gray-800">{t.attendee_name || `Peserta ${t.ticket_no}`}</span>
+                      <span className="block text-xs text-gray-500">{CATEGORY_LABEL[t.category] || '-'}</span>
+                    </span>
+                    <span className={`shrink-0 text-xs font-medium ${t.check_in_status === 'checked_in' ? 'text-green-600' : 'text-gray-400'}`}>
+                      {t.check_in_status === 'checked_in' ? 'Hadir' : 'Belum hadir'}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Tiket lain dalam pemesanan yang sama */}
-          {siblingTickets.length > 1 && (
+          {!singleQr && siblingTickets.length > 1 && (
             <div className="px-6 pt-6">
               <p className="text-sm font-medium text-gray-700 mb-2">Tiket lainnya</p>
               <div className="space-y-1.5">

@@ -116,6 +116,8 @@ CREATE TABLE IF NOT EXISTS events (
     consumption_enabled INTEGER DEFAULT 1,
     event_concept TEXT,
     natal_anak_enabled INTEGER DEFAULT 0,
+    natal_anak_quota INTEGER DEFAULT 0,
+    special_link_key TEXT,
     max_ticket_per_person INTEGER DEFAULT 2,
     created_by INTEGER,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -390,6 +392,35 @@ export async function initDatabase() {
   try {
     await client.execute('ALTER TABLE events ADD COLUMN natal_anak_enabled INTEGER DEFAULT 0');
     console.log('✅ Added events.natal_anak_enabled column');
+  } catch (e) { /* sudah ada */ }
+
+  // ---- Data per peserta pada tiket (registrasi Natal: 1 QR, banyak orang) ----
+  // Satu baris event_tickets = satu orang, lengkap dengan status check-in sendiri.
+  for (const [col, type] of [
+    ['attendee_name', 'TEXT'],     // nama peserta pemilik tiket
+    ['category', 'TEXT'],          // dewasa | anak | pendamping
+    ['relation', 'TEXT'],          // hubungan dengan karyawan
+    ['age', 'INTEGER'],
+    ['gender', 'TEXT'],            // L | P
+    ['details', 'TEXT'],           // JSON: nama panggilan, alergi, dll.
+  ]) {
+    try {
+      await client.execute(`ALTER TABLE event_tickets ADD COLUMN ${col} ${type}`);
+      console.log(`✅ Added event_tickets.${col} column`);
+    } catch (e) { /* sudah ada */ }
+  }
+  // ---- Kuota Natal Anak + link registrasi khusus (tanpa batasan prefix email) ----
+  try {
+    await client.execute('ALTER TABLE events ADD COLUMN natal_anak_quota INTEGER DEFAULT 0');
+    console.log('✅ Added events.natal_anak_quota column');
+  } catch (e) { /* sudah ada */ }
+  try {
+    await client.execute('ALTER TABLE events ADD COLUMN special_link_key TEXT');
+    console.log('✅ Added events.special_link_key column');
+  } catch (e) { /* sudah ada */ }
+  try {
+    await client.execute('ALTER TABLE registrations ADD COLUMN division TEXT');
+    console.log('✅ Added registrations.division column');
   } catch (e) { /* sudah ada */ }
 
   // ---- Sesi: build_id untuk logout paksa saat redeploy ----
