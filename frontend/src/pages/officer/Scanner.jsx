@@ -31,6 +31,9 @@ const isActionable = (t, mode) => !isDone(t, mode) && (mode === 'checkin' || t.c
 
 function cameraErrorMessage(err) {
   const msg = String(err?.message || err || '');
+  if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+    return `Browser memblokir kamera karena halaman dibuka lewat HTTP (${window.location.origin}). Buka lewat HTTPS.`;
+  }
   if (err?.name === 'NotAllowedError' || /permission/i.test(msg)) return 'Izin kamera ditolak. Buka pengaturan browser > Site Settings > Camera > Allow';
   if (err?.name === 'NotFoundError') return 'Kamera tidak ditemukan di perangkat ini.';
   if (err?.name === 'NotReadableError') return 'Kamera sedang digunakan aplikasi lain.';
@@ -65,7 +68,9 @@ export default function Scanner() {
     || Number(currentEvent.consumption_enabled) === 1;
   const activeSession = sessions.find(s => String(s.id) === String(sessionId));
   const canScan = !!selectedEvent && (mode === 'checkin' || !!sessionId);
-  const isHttps = window.location.protocol === 'https:' || window.location.hostname === 'localhost';
+  // Kamera hanya diizinkan browser di "secure context": HTTPS, localhost,
+  // atau origin yang didaftarkan lewat flag Chrome (unsafely-treat-insecure-origin-as-secure).
+  const isHttps = window.isSecureContext;
 
   useEffect(() => { checkAuth(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -345,7 +350,7 @@ export default function Scanner() {
   return (
     <div className="fixed inset-0 bg-black text-white overflow-hidden">
       <style>{`
-        #qr-reader{position:absolute;inset:0;border:0!important}
+        #qr-reader{width:100%;height:100%;border:0!important;overflow:hidden}
         #qr-reader video{position:absolute;inset:0;width:100%!important;height:100%!important;object-fit:cover}
         #qr-reader img,#qr-reader #qr-shaded-region,#qr-reader div[id$="__dashboard"],#qr-reader div[id$="__header_message"]{display:none!important}
         @keyframes pkag-laser{0%,100%{top:10%}50%{top:90%}}
@@ -353,7 +358,11 @@ export default function Scanner() {
         @media (prefers-reduced-motion:reduce){.pkag-anim{animation:none!important}}
       `}</style>
 
-      <div id="qr-reader" className="bg-[radial-gradient(circle_at_50%_40%,#1e293b,#020617)]" />
+      {/* html5-qrcode memaksa `position: relative` pada #qr-reader, jadi ukuran
+          layar penuh diberikan oleh wrapper ini (kalau tidak, tingginya jadi 0). */}
+      <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_40%,#1e293b,#020617)]">
+        <div id="qr-reader" />
+      </div>
       <div className="absolute inset-0 pointer-events-none bg-[linear-gradient(#000a,transparent_28%,transparent_72%,#000a)]" />
 
       {/* Bar atas */}
