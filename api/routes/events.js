@@ -10,6 +10,10 @@ import fs from 'fs';
 import path from 'path';
 import config from '../config.js';
 
+// Jumlah anak yang sudah terdaftar di Natal Anak (dihitung dari baris tiket).
+const NATAL_ANAK_USED = `(SELECT COUNT(*) FROM event_tickets t
+  WHERE t.event_id = events.id AND t.category = 'anak' AND t.status = 'confirmed')`;
+
 const router = express.Router();
 
 // GET /api/events/stats - Public: Get statistics
@@ -40,7 +44,7 @@ router.get('/', async (req, res) => {
       SELECT id, slug, name_id, name_en, description_id, description_en,
              event_date, event_end_date, location, location_url, poster_path,
              total_tickets, available_tickets, registration_open,
-             restrict_email, max_ticket_per_person, internal_astra, created_at
+             restrict_email, max_ticket_per_person, internal_astra, consumption_enabled, event_concept, natal_anak_enabled, created_at
       FROM events WHERE is_active = 1 ORDER BY event_date ASC
     `).all();
     
@@ -59,7 +63,8 @@ router.get('/:slug', async (req, res) => {
       SELECT id, slug, name_id, name_en, description_id, description_en,
              event_date, event_end_date, location, location_url, poster_path,
              total_tickets, available_tickets, registration_open,
-             restrict_email, max_ticket_per_person, internal_astra, created_at
+             restrict_email, max_ticket_per_person, internal_astra, consumption_enabled, event_concept, natal_anak_enabled,
+             natal_anak_quota, ${NATAL_ANAK_USED} AS natal_anak_used, created_at
       FROM events WHERE slug = ? AND is_active = 1
     `).get(slug);
     
@@ -76,7 +81,7 @@ router.get('/:slug', async (req, res) => {
 // GET /api/events/admin/all - Admin: Get all events
 router.get('/admin/all', authenticateToken, requireAdmin, async (req, res) => {
   try {
-    const events = await db.prepare('SELECT * FROM events ORDER BY created_at DESC').all();
+    const events = await db.prepare(`SELECT *, ${NATAL_ANAK_USED} AS natal_anak_used FROM events ORDER BY created_at DESC`).all();
     res.json({ success: true, data: events });
   } catch (err) {
     console.error('Events admin error:', err);

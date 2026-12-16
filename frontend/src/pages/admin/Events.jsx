@@ -9,10 +9,65 @@ import { compressImage, renameForType } from '../../utils/imageCompressor';
 const MAX_UPLOAD_MB = 4;
 const MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024;
 
-const defaultForm = { name_id: '', name_en: '', description_id: '', description_en: '', event_date: '', location: '', total_tickets: 100, restrict_email: false, max_ticket_per_person: 2, internal_astra: false };
+const defaultForm = { name_id: '', name_en: '', description_id: '', description_en: '', event_date: '', location: '', total_tickets: 100, restrict_email: false, max_ticket_per_person: 2, internal_astra: false, consumption_enabled: false, event_concept: '', natal_anak_enabled: false, natal_anak_quota: 50 };
+
+// Saran konsep event (sementara hardcode).
+const CONCEPT_SUGGESTIONS = ['Natal Astra'];
+const isNatalAstra = (concept) => (concept || '').trim().toLowerCase() === 'natal astra';
 
 // Batas atas untuk "maks tiket per orang" (dicek juga di backend).
 const MAX_PER_PERSON = 50;
+
+const specialLinkUrl = (ev) =>
+  ev?.special_link_key ? `${window.location.origin}/events/${ev.slug}/register?k=${ev.special_link_key}` : '';
+
+/** Link registrasi khusus: pendaftar lewat link ini tidak dikenai pembatasan prefix email. */
+function SpecialLink({ editing, onChanged }) {
+  const [busy, setBusy] = useState(false);
+  const url = specialLinkUrl(editing);
+
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(url); toast.success('Link khusus disalin'); }
+    catch { toast.error('Gagal menyalin link'); }
+  };
+  const regenerate = async () => {
+    if (url && !confirm('Buat link baru? Link lama tidak akan berlaku lagi.')) return;
+    setBusy(true);
+    try {
+      const res = await api.post(`/events/${editing.id}/special-link`);
+      onChanged(res.data.data.special_link_key);
+      toast.success(url ? 'Link baru dibuat' : 'Link khusus dibuat');
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Gagal membuat link');
+    } finally { setBusy(false); }
+  };
+
+  return (
+    <div className="p-3 rounded-lg border border-dashed border-indigo-300 bg-indigo-50">
+      <p className="text-sm font-medium text-gray-700">Link Registrasi Khusus</p>
+      <p className="text-xs text-gray-500 mt-0.5">
+        Pendaftar lewat link ini <strong>tidak dibatasi prefix email</strong>. Bagikan hanya ke tamu yang diundang.
+      </p>
+      {!editing ? (
+        <p className="text-xs text-indigo-700 mt-2">Link otomatis dibuat setelah event disimpan. Buka "Edit" untuk menyalinnya.</p>
+      ) : url ? (
+        <div className="mt-2 space-y-2">
+          <p className="text-xs font-mono break-all bg-white border border-indigo-200 rounded p-2 text-gray-700">{url}</p>
+          <div className="flex gap-2">
+            <button type="button" onClick={copy} className="h-8 px-3 rounded-lg bg-indigo-600 text-white text-xs font-medium hover:bg-indigo-700">Salin link</button>
+            <button type="button" onClick={regenerate} disabled={busy} className="h-8 px-3 rounded-lg border border-indigo-300 text-indigo-700 text-xs hover:bg-indigo-100 disabled:opacity-50">
+              {busy ? 'Memproses...' : 'Ganti link'}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <button type="button" onClick={regenerate} disabled={busy} className="mt-2 h-8 px-3 rounded-lg bg-indigo-600 text-white text-xs font-medium hover:bg-indigo-700 disabled:opacity-50">
+          {busy ? 'Memproses...' : 'Buat link khusus'}
+        </button>
+      )}
+    </div>
+  );
+}
 
 export default function AdminEvents() {
   const { isAdmin } = useOutletContext() || {};
@@ -131,7 +186,13 @@ export default function AdminEvents() {
       event_date: event.event_date?.slice(0, 16), location: event.location || '', total_tickets: event.total_tickets,
       restrict_email: !!event.restrict_email,
       max_ticket_per_person: event.max_ticket_per_person || 2,
-      internal_astra: !!event.internal_astra
+      internal_astra: !!event.internal_astra,
+      // Kolom lama tanpa nilai dianggap aktif (sesuai DEFAULT 1 di DB).
+      consumption_enabled: event.consumption_enabled === undefined || event.consumption_enabled === null
+        ? true : !!Number(event.consumption_enabled),
+      event_concept: event.event_concept || '',
+      natal_anak_enabled: !!Number(event.natal_anak_enabled),
+      natal_anak_quota: event.natal_anak_quota ?? 0
     });
     clearPoster();
     setShowModal(true);
@@ -163,7 +224,7 @@ export default function AdminEvents() {
       <div className="flex items-center justify-between mb-6">
         <h1 className="text-2xl font-bold">Events</h1>
         {isAdmin && (
-          <Button onClick={() => { setEditing(null); setForm({ name_id: '', name_en: '', description_id: '', description_en: '', event_date: '', location: '', total_tickets: 100, restrict_email: false, max_ticket_per_person: 2, internal_astra: false }); setPosterFile(null); setPosterPreview(null); setShowModal(true); }}>
+          <Button onClick={() => { setEditing(null); setForm({ ...defaultForm }); setPosterFile(null); setPosterPreview(null); setShowModal(true); }}>
             <PlusIcon className="w-4 h-4 mr-2" />Tambah Event
           </Button>
         )}
@@ -194,6 +255,20 @@ export default function AdminEvents() {
                       title="Pendaftaran dibatasi ke daftar Prefix Email"
                     >
                       <MailIcon className="w-3 h-3" />Prefix Email
+                    </span>
+                  )}
+                  {event.event_concept && (
+                    <span className="px-2 py-0.5 text-xs bg-red-100 text-red-800 rounded-full" title="Konsep event">
+                      {event.event_concept}
+                      {Number(event.natal_anak_enabled) === 1 && ` · Natal Anak ${event.natal_anak_used || 0}/${event.natal_anak_quota || 0}`}
+                    </span>
+                  )}
+                  {Number(event.consumption_enabled) === 1 && (
+                    <span
+                      className="px-2 py-0.5 text-xs bg-green-100 text-green-800 rounded-full"
+                      title="Usher dapat scan pengambilan konsumsi untuk event ini"
+                    >
+                      Konsumsi
                     </span>
                   )}
                 </div>
@@ -235,6 +310,59 @@ export default function AdminEvents() {
 
       <Modal isOpen={showModal} onClose={() => setShowModal(false)} title={editing ? 'Edit Event' : 'Tambah Event'}>
         <form onSubmit={handleSubmit} className="space-y-4">
+          {/* Konsep event — teks bebas dengan saran (hardcode) */}
+          <div>
+            <Input
+              label="Konsep Event"
+              list="event-concept-suggestions"
+              placeholder="Pilih saran atau ketik sendiri (opsional)"
+              value={form.event_concept}
+              onChange={e => setForm({ ...form, event_concept: e.target.value })}
+            />
+            <datalist id="event-concept-suggestions">
+              {CONCEPT_SUGGESTIONS.map(c => <option key={c} value={c} />)}
+            </datalist>
+          </div>
+
+          {/* Pengaturan khusus konsep Natal Astra */}
+          {isNatalAstra(form.event_concept) && (
+            <div className="p-3 rounded-lg border border-dashed border-red-300 bg-red-50">
+              <label className="flex items-start gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  className="mt-0.5"
+                  checked={!!form.natal_anak_enabled}
+                  onChange={e => setForm({ ...form, natal_anak_enabled: e.target.checked })}
+                />
+                <span className="flex-1">
+                  <span className="flex items-center gap-1.5 text-sm font-medium text-gray-700">
+                    <UsersIcon className="w-4 h-4 text-red-600" />
+                    Aktifkan Natal Anak
+                  </span>
+                  <span className="block text-xs text-gray-500 mt-0.5">
+                    {form.natal_anak_enabled
+                      ? 'Form registrasi memakai daftar peserta (1 QR maks. 5 orang). Dewasa & pendamping memakai "Total Tiket"; anak memakai kuota Natal Anak.'
+                      : 'Nonaktif — event ini tanpa sesi Natal Anak.'}
+                  </span>
+                </span>
+              </label>
+              {form.natal_anak_enabled && (
+                <div className="mt-3 pl-6">
+                  <Input
+                    label="Kuota Natal Anak"
+                    type="number"
+                    min="0"
+                    value={form.natal_anak_quota}
+                    onChange={e => setForm({ ...form, natal_anak_quota: e.target.value })}
+                    hint={editing
+                      ? `Terisi ${editing.natal_anak_used || 0} anak. Pendaftaran anak ditolak bila kuota penuh.`
+                      : 'Jumlah maksimal anak yang bisa ikut Natal Anak.'}
+                  />
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="grid grid-cols-2 gap-4">
             <Input label="Nama (ID)" value={form.name_id} onChange={e => setForm({ ...form, name_id: e.target.value })} required />
             <Input label="Nama (EN)" value={form.name_en} onChange={e => setForm({ ...form, name_en: e.target.value })} required />
@@ -243,6 +371,7 @@ export default function AdminEvents() {
             <Input label="Tanggal" type="datetime-local" value={form.event_date} onChange={e => setForm({ ...form, event_date: e.target.value })} required />
             <Input label="Lokasi" value={form.location} onChange={e => setForm({ ...form, location: e.target.value })} />
           </div>
+
           <Input label="Total Tiket" type="number" value={form.total_tickets} onChange={e => setForm({ ...form, total_tickets: e.target.value })} />
 
           {/* Batas tiket per orang — dinamis, diatur admin per event */}
@@ -297,6 +426,37 @@ export default function AdminEvents() {
                   {form.internal_astra
                     ? 'Saat checkout, peserta memilih "Karyawan Astra" atau "Pekerja Gedung Astra". Karyawan Astra wajib memakai email domain Astra (prefix).'
                     : 'Nonaktif — peserta tidak diminta memilih tipe karyawan/pekerja gedung.'}
+                </span>
+              </span>
+            </label>
+          </div>
+
+          {/* Link registrasi khusus — melewati pembatasan prefix email */}
+          {(form.restrict_email || form.internal_astra) && (
+            <SpecialLink editing={editing} onChanged={(key) => {
+              setEditing({ ...editing, special_link_key: key });
+              setEvents(evts => evts.map(ev => ev.id === editing.id ? { ...ev, special_link_key: key } : ev));
+            }} />
+          )}
+
+          {/* Scan Konsumsi — tampilkan tab "Konsumsi" di scanner usher untuk event ini */}
+          <div className="p-3 rounded-lg border border-dashed border-green-300 bg-green-50">
+            <label className="flex items-start gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                className="mt-0.5"
+                checked={!!form.consumption_enabled}
+                onChange={e => setForm({ ...form, consumption_enabled: e.target.checked })}
+              />
+              <span className="flex-1">
+                <span className="flex items-center gap-1.5 text-sm font-medium text-gray-700">
+                  <TicketIcon className="w-4 h-4 text-green-700" />
+                  Aktifkan Scan Konsumsi
+                </span>
+                <span className="block text-xs text-gray-500 mt-0.5">
+                  {form.consumption_enabled
+                    ? 'Usher dapat beralih ke mode "Konsumsi" di scanner untuk mencatat pengambilan makanan/snack. Atur sesinya di menu Konsumsi.'
+                    : 'Nonaktif — scanner hanya menampilkan mode Check-in untuk event ini.'}
                 </span>
               </span>
             </label>

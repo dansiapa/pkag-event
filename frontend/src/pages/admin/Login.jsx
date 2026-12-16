@@ -16,7 +16,9 @@ export default function Login() {
     try {
       const result = await login(form.username, form.password);
       if (result.success) {
-        navigate('/admin');
+        // Usher hanya punya akses scanner — langsung ke sana, bukan ke dashboard admin.
+        const role = useAuthStore.getState().user?.role;
+        navigate(role === 'usher' ? '/officer/scanner' : '/admin');
       } else {
         toast.error(result.message || 'Login gagal');
       }

@@ -125,12 +125,14 @@ function AbsensiIdleGuard() {
 
 
 // Protected Route
-function ProtectedRoute({ children, requireAdmin = false }) {
+function ProtectedRoute({ children, requireAdmin = false, blockUsher = false }) {
   const { isAuthenticated, user, checkAuth } = useAuthStore();
-  
+
   useEffect(() => { checkAuth(); }, []);
-  
+
   if (!isAuthenticated) return <Navigate to="/admin/login" replace />;
+  // Usher hanya boleh memakai scanner; halaman panel admin diarahkan ke sana.
+  if (blockUsher && user?.role === 'usher') return <Navigate to="/officer/scanner" replace />;
   if (requireAdmin && user?.role !== 'admin') return <Navigate to="/admin" replace />;
   
   return children;
@@ -152,7 +154,7 @@ export default function App() {
         
         {/* Admin Routes */}
         <Route path="/admin/login" element={<AdminLogin />} />
-        <Route path="/admin" element={<ProtectedRoute><AdminLayout /></ProtectedRoute>}>
+        <Route path="/admin" element={<ProtectedRoute blockUsher><AdminLayout /></ProtectedRoute>}>
           <Route index element={<Dashboard />} />
           <Route path="events" element={<AdminEvents />} />
           <Route path="email-prefixes" element={<ProtectedRoute requireAdmin><AdminEmailPrefixes /></ProtectedRoute>} />

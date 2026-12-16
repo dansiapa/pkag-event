@@ -8,6 +8,7 @@ import { generateTicketCode, generateQRDataURL, generateQRBuffer } from '../util
 import { sendTicketEmail, buildTicketUrl, isMailerConfigured } from '../utils/mailer.js';
 import { emailMatchesPrefix } from './emailPrefixes.js';
 import { toInt } from '../utils/coerce.js';
+import { isNatalRegistration, normalizeParticipants, CATEGORY_LABEL, NATAL, isAnak } from '../utils/natal.js';
 
 const router = express.Router();
 
@@ -27,7 +28,8 @@ router.post('/',
   handleValidationErrors,
   async (req, res) => {
     try {
-      const { event_id, full_name, email, phone, organization, notes, ticket_count = 1, attendee_type } = req.body;
+      const { event_id, full_name, email, phone, organization, notes, ticket_count = 1, attendee_type,
+        division, participants: rawParticipants, access_key } = req.body;
       
       // Validate phone is required
       if (!phone || phone.trim() === '') {
@@ -49,11 +51,58 @@ router.post('/',
       // Validate ticket count - batas maksimal diatur admin per event
       // (event.max_ticket_per_person), bukan angka tetap.
       const maxPerPerson = toInt(event.max_ticket_per_person, { min: 1, max: 50, fallback: 2 });
-      const ticketQty = toInt(ticket_count, { min: 1, max: maxPerPerson, fallback: 1 });
 
-      if (event.available_tickets < ticketQty) {
-        return res.status(400).json({ success: false, message: `Tiket tidak cukup. Tersisa ${event.available_tickets} tiket` });
+      // ---- Registrasi Natal: 1 QR untuk beberapa peserta bernama ----
+      const natalMode = isNatalRegistration(event);
+      let participants = null;
+      if (natalMode) {
+        const r = normalizeParticipants(rawParticipants, { max: NATAL.maxPeserta, registrantName: full_name });
+        if (r.error) {
+          return res.status(400).json({ success: false, message: r.error, data: { field: 'participants' } });
+        }
+        participants = r.participants;
       }
+
+      const ticketQty = natalMode
+        ? participants.length
+        : toInt(ticket_count, { min: 1, max: maxPerPerson, fallback: 1 });
+
+      // Kuota: event biasa -> semua tiket memakai available_tickets.
+      // Natal -> dewasa & pendamping memakai tiket Natal Astra (available_tickets),
+      //          anak memakai kuota Natal Anak (natal_anak_quota).
+      const anakQty = natalMode ? participants.filter(isAnak).length : 0;
+      const mainQty = ticketQty - anakQty;
+
+      if (event.available_tickets < mainQty) {
+        return res.status(400).json({
+          success: false,
+          message: natalMode
+            ? `Tiket Natal Astra tidak cukup. Tersisa ${Math.max(event.available_tickets, 0)} tiket dewasa`
+            : `Tiket tidak cukup. Tersisa ${event.available_tickets} tiket`,
+          data: natalMode ? { field: 'participants' } : undefined,
+        });
+      }
+      if (anakQty > 0) {
+        const used = await db.prepare(`
+          SELECT COUNT(*) AS c FROM event_tickets
+          WHERE event_id = ? AND category = 'anak' AND status = 'confirmed'
+        `).get(event_id);
+        const left = Math.max((Number(event.natal_anak_quota) || 0) - (Number(used?.c) || 0), 0);
+        if (left < anakQty) {
+          return res.status(400).json({
+            success: false,
+            message: left > 0
+              ? `Kuota Natal Anak tidak cukup. Tersisa ${left} anak`
+              : 'Kuota Natal Anak sudah penuh',
+            data: { field: 'participants' },
+          });
+        }
+      }
+
+      // ---- Link khusus: lewati pembatasan prefix email ----
+      const bypassPrefix = !!event.special_link_key
+        && typeof access_key === 'string'
+        && access_key === event.special_link_key;
 
       // ---- Tipe peserta (khusus event Internal Astra) ----
       // Event internal meminta peserta memilih "karyawan" atau "pekerja_gedung".
@@ -75,8 +124,8 @@ router.post('/',
       //   (a) event mencentang "Batasi Prefix Email" (perilaku lama), ATAU
       //   (b) event Internal Astra DAN peserta memilih "Karyawan Astra".
       // "Pekerja Gedung Astra" TIDAK dikenai prefix email Astra.
-      const requireEmailPrefix = !!event.restrict_email
-        || (isInternalAstra && normalizedAttendee === 'karyawan');
+      const requireEmailPrefix = !bypassPrefix && (!!event.restrict_email
+        || (isInternalAstra && normalizedAttendee === 'karyawan'));
 
       if (requireEmailPrefix) {
         const prefixes = await db.prepare(
@@ -147,9 +196,10 @@ router.post('/',
       let result;
       try {
         result = await db.prepare(`
-          INSERT INTO registrations (ticket_code, event_id, full_name, email, phone, organization, notes, ticket_count, attendee_type)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `).run(ticketCode, event_id, full_name, normalizedEmail, normalizedPhone, organization || null, notes || null, ticketQty, normalizedAttendee);
+          INSERT INTO registrations (ticket_code, event_id, full_name, email, phone, organization, notes, ticket_count, attendee_type, division)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(ticketCode, event_id, full_name, normalizedEmail, normalizedPhone, organization || null, notes || null, ticketQty, normalizedAttendee,
+          (typeof division === 'string' && division.trim().slice(0, 100)) || null);
       } catch (e) {
         // Fallback if ticket_count/attendee_type column doesn't exist
         result = await db.prepare(`
@@ -175,10 +225,16 @@ router.post('/',
             while (await ticketCodeTaken(code));
           }
           ticketCodes.push(code);
+          // Natal: tiket menyimpan data peserta (nama, kategori, dll).
+          // Non-Natal: tiket 1 atas nama pendaftar, sisanya tanpa nama (seperti sebelumnya).
+          const p = participants?.[n - 1];
           ticketStmts.push({
-            sql: `INSERT INTO event_tickets (registration_id, event_id, ticket_code, ticket_no, status, check_in_status)
-                  VALUES (?, ?, ?, ?, 'confirmed', 'pending')`,
-            args: [registrationId, event_id, code, n],
+            sql: `INSERT INTO event_tickets (registration_id, event_id, ticket_code, ticket_no, status, check_in_status,
+                    attendee_name, category, relation, age, gender, details)
+                  VALUES (?, ?, ?, ?, 'confirmed', 'pending', ?, ?, ?, ?, ?, ?)`,
+            args: [registrationId, event_id, code, n,
+              p ? p.name : (n === 1 ? full_name : null),
+              p?.category ?? null, p?.relation ?? null, p?.age ?? null, p?.gender ?? null, p?.details ?? null],
           });
         }
         await db.batch(ticketStmts, 'write');
@@ -191,13 +247,22 @@ router.post('/',
       }
       
       // Update available tickets
-      await db.prepare('UPDATE events SET available_tickets = available_tickets - ? WHERE id = ?').run(ticketQty, event_id);
+      // Natal: hanya dewasa & pendamping yang mengurangi tiket Natal Astra.
+      // Kuota Natal Anak dihitung langsung dari baris tiket kategori 'anak'.
+      if (mainQty > 0) {
+        await db.prepare('UPDATE events SET available_tickets = available_tickets - ? WHERE id = ?').run(mainQty, event_id);
+      }
       
-      // Generate QR codes (satu per tiket)
+      // Generate QR codes. Natal: SATU QR (kode utama) untuk semua peserta;
+      // event biasa: satu QR per tiket seperti sebelumnya.
       const qrCodes = await Promise.all(
-        ticketCodes.map(code => generateQRDataURL(code))
+        (natalMode ? [ticketCode] : ticketCodes).map(code => generateQRDataURL(code))
       );
-      
+
+      const participantList = participants?.map(p => ({
+        name: p.name, category: p.category, category_label: CATEGORY_LABEL[p.category],
+      })) || null;
+
       // Kirim email e-tiket (kegagalan email tidak membatalkan pendaftaran)
       const emailResult = await sendTicketEmail({
         to: email.toLowerCase(),
@@ -205,8 +270,11 @@ router.post('/',
         eventName: event.name_id || event.name_en,
         eventDate: event.event_date,
         location: event.location,
-        tickets: ticketCodes.map((code, i) => ({ code, no: i + 1 })),
+        tickets: natalMode
+          ? [{ code: ticketCode, no: 1 }]
+          : ticketCodes.map((code, i) => ({ code, no: i + 1 })),
         ticketCount: ticketQty,
+        participants: participantList,
       });
       
       res.status(201).json({
@@ -217,8 +285,10 @@ router.post('/',
           ticket_code: ticketCode,
           ticket_count: ticketQty,
           qr_code: qrCodes[0],
-          ticket_codes: ticketCodes,
+          ticket_codes: natalMode ? [ticketCode] : ticketCodes,
           qr_codes: qrCodes,
+          single_qr: natalMode,
+          participants: participantList,
           ticket_url: buildTicketUrl(ticketCode),
           email_sent: emailResult.sent,
           email_error: emailResult.sent ? null : emailResult.error,
@@ -241,7 +311,7 @@ async function findTicket(code) {
   if (ticket) {
     const registration = await db.prepare(`
       SELECT r.*, e.name_id as event_name_id, e.name_en as event_name_en,
-             e.event_date, e.location, e.poster_path
+             e.event_date, e.location, e.poster_path, e.event_concept, e.natal_anak_enabled
       FROM registrations r
       JOIN events e ON r.event_id = e.id
       WHERE r.id = ?
@@ -251,7 +321,7 @@ async function findTicket(code) {
 
   const registration = await db.prepare(`
     SELECT r.*, e.name_id as event_name_id, e.name_en as event_name_en,
-           e.event_date, e.location, e.poster_path
+           e.event_date, e.location, e.poster_path, e.event_concept, e.natal_anak_enabled
     FROM registrations r
     JOIN events e ON r.event_id = e.id
     WHERE r.ticket_code = ?
@@ -276,16 +346,18 @@ router.get('/ticket/:code', validators.ticketCode, handleValidationErrors, async
     // Sertakan daftar semua tiket pada pendaftaran ini supaya halaman e-tiket
     // bisa menampilkan "Tiket 2 dari 4" beserta statusnya.
     const siblingTickets = await db.prepare(`
-      SELECT ticket_code, ticket_no, check_in_status, checked_in_at
+      SELECT ticket_code, ticket_no, check_in_status, checked_in_at, attendee_name, category
       FROM event_tickets
       WHERE registration_id = ?
       ORDER BY ticket_no ASC
     `).all(registration.id);
-    
+
     res.json({
       success: true,
       data: {
         ...registration,
+        // Natal: satu QR mewakili semua peserta pendaftaran ini.
+        single_qr: isNatalRegistration(registration),
         qr_code: qrCode,
         ticket_count: registration.ticket_count || siblingTickets.length || 1,
         current_ticket_no: ticket?.ticket_no ?? 1,
@@ -386,7 +458,7 @@ router.get('/admin/export/:eventId', authenticateToken, requireAdmin, async (req
     }
     
     const registrations = await db.prepare(`
-      SELECT id, ticket_code, full_name, email, phone, organization, ticket_count, 
+      SELECT id, ticket_code, full_name, email, phone, organization, division, attendee_type, ticket_count,
              status, check_in_status, created_at
       FROM registrations 
       WHERE event_id = ? 
@@ -395,7 +467,8 @@ router.get('/admin/export/:eventId', authenticateToken, requireAdmin, async (req
 
     // Ambil semua tiket event ini sekali saja, lalu kelompokkan per pendaftaran
     const allTickets = await db.prepare(`
-      SELECT registration_id, ticket_code, ticket_no, check_in_status, checked_in_at
+      SELECT registration_id, ticket_code, ticket_no, check_in_status, checked_in_at,
+             attendee_name, category, relation, age, gender, details
       FROM event_tickets WHERE event_id = ? ORDER BY ticket_no ASC
     `).all(eventId);
     const ticketsByReg = new Map();
@@ -406,7 +479,10 @@ router.get('/admin/export/:eventId', authenticateToken, requireAdmin, async (req
     
     // Generate CSV - satu baris per TIKET (bukan per pendaftaran) supaya
     // rekap kehadiran per orang bisa dilakukan langsung di Excel.
-    const headers = ['Kode Tiket', 'No Tiket', 'Nama', 'Email', 'No HP', 'Organisasi', 'Tipe Peserta', 'Status', 'Check-in', 'Waktu Check-in', 'Tanggal Daftar'];
+    const headers = ['Kode Tiket', 'No Tiket', 'Nama Pendaftar', 'Email', 'No HP', 'Organisasi', 'Divisi', 'Tipe Peserta',
+      'Nama Peserta', 'Kategori', 'Hubungan', 'Umur', 'JK', 'Nama Panggilan', 'Alergi',
+      'Status', 'Check-in', 'Waktu Check-in', 'Tanggal Daftar'];
+    const parseDetails = (s) => { try { return JSON.parse(s || '{}') || {}; } catch { return {}; } };
     const rows = registrations.flatMap(r => {
       const list = ticketsByReg.get(r.id);
       const tickets = list?.length
@@ -416,19 +492,30 @@ router.get('/admin/export/:eventId', authenticateToken, requireAdmin, async (req
       const attendeeLabel = r.attendee_type === 'karyawan' ? 'Karyawan Astra'
         : r.attendee_type === 'pekerja_gedung' ? 'Pekerja Gedung Astra'
         : '-';
-      return tickets.map(t => [
+      return tickets.map(t => {
+        const d = parseDetails(t.details);
+        return [
         t.ticket_code,
         `${t.ticket_no || 1}/${r.ticket_count || 1}`,
         r.full_name,
         r.email,
         r.phone || '-',
         r.organization || '-',
+        r.division || '-',
         attendeeLabel,
+        t.attendee_name || '-',
+        CATEGORY_LABEL[t.category] || '-',
+        t.relation || '-',
+        t.age ?? '-',
+        t.gender || '-',
+        d.nickname || '-',
+        d.allergies || '-',
         r.status,
         t.check_in_status === 'checked_in' ? 'Hadir' : 'Pending',
         t.checked_in_at || '-',
         r.created_at
-      ]);
+      ];
+      });
     });
     
     const csv = [

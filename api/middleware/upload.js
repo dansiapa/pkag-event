@@ -43,7 +43,7 @@ const upload = multer({
   limits: {
     fileSize: config.maxFileSize,
     files: 1, // Only 1 file at a time
-    fields: 10, // Max 10 non-file fields
+    fields: 15, // Max non-file fields (form event kirim 13 field; naikkan jika menambah field)
     fieldSize: 1024 * 100 // 100KB max field size
   }
 });
@@ -71,9 +71,15 @@ export function handleUploadError(err, req, res, next) {
         message: 'Unexpected file field'
       });
     }
+    if (err.code === 'LIMIT_FIELD_COUNT' || err.code === 'LIMIT_FIELD_VALUE') {
+      return res.status(400).json({
+        success: false,
+        message: 'Data form terlalu banyak/terlalu panjang untuk dikirim. Periksa kembali isian form.'
+      });
+    }
     return res.status(400).json({
       success: false,
-      message: 'File upload error'
+      message: `Gagal memproses upload (${err.code})`
     });
   }
   

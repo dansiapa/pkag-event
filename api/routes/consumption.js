@@ -1,6 +1,6 @@
 import express from 'express';
 import db from '../database/db.js';
-import { authenticateToken, requireAdmin, requireOfficer } from '../middleware/auth.js';
+import { authenticateToken, requireAdmin, requireOfficer, requireUsher } from '../middleware/auth.js';
 import { sanitizeAll } from '../middleware/validator.js';
 import { decodeHtml } from '../utils/entities.js';
 import { toBool } from '../utils/coerce.js';
@@ -64,7 +64,7 @@ async function resolveTicket(code, eventId) {
 }
 
 // GET /api/consumption/sessions?event_id= - daftar sesi + ringkasan
-router.get('/sessions', authenticateToken, requireOfficer, async (req, res) => {
+router.get('/sessions', authenticateToken, requireUsher, async (req, res) => {
   try {
     const { event_id } = req.query;
     if (!event_id) return res.status(400).json({ success: false, message: 'event_id wajib diisi' });
@@ -265,7 +265,7 @@ router.delete('/sessions/:id/entries/:entryId', authenticateToken, requireAdmin,
 // POST /api/consumption/sessions/:id/scan - Officer/Usher: ambil konsumsi
 // Ini step "disable to scan": setelah berhasil, barcode yang sama akan
 // ditolak untuk sesi ini (tetap boleh untuk sesi lain).
-router.post('/sessions/:id/scan', authenticateToken, requireOfficer, sanitizeAll, async (req, res) => {
+router.post('/sessions/:id/scan', authenticateToken, requireUsher, sanitizeAll, async (req, res) => {
   try {
     const { id } = req.params;
     const code = clean(req.body?.code, 60);
@@ -277,6 +277,12 @@ router.post('/sessions/:id/scan', authenticateToken, requireOfficer, sanitizeAll
     }
     if (session.status !== 'open') {
       return res.status(400).json({ success: false, message: 'Sesi konsumsi sudah ditutup', status: 'closed' });
+    }
+
+    // Scan konsumsi bisa dimatikan per event dari pengaturan event.
+    const ev = await db.prepare('SELECT consumption_enabled FROM events WHERE id = ?').get(session.event_id);
+    if (ev && Number(ev.consumption_enabled) === 0) {
+      return res.status(403).json({ success: false, message: 'Scan konsumsi tidak diaktifkan untuk event ini', status: 'disabled' });
     }
 
     const norm = code.toUpperCase();
