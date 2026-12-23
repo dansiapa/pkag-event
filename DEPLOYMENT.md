@@ -30,6 +30,28 @@ CLOUDINARY_API_KEY=<your-cloudinary-api-key>
 CLOUDINARY_API_SECRET=<your-cloudinary-api-secret>
 ```
 
+**MFA admin (verifikasi 2 langkah):**
+
+Login role **admin** (panel event & absensi) wajib MFA: aplikasi authenticator
+(Google/Microsoft Authenticator, Authy), dengan kode via email sebagai cadangan.
+
+```
+MFA_SECRET=<random-64-char-string>   # disarankan; kunci enkripsi secret authenticator
+RESEND_API_KEY=<...>                 # wajib agar opsi "kirim kode ke email" muncul
+MAIL_FROM="PKAG Event <no-reply@domain-anda>"
+# MFA_DISABLED=true                  # HANYA darurat / dev lokal: mematikan MFA admin
+```
+
+- Tanpa `MFA_SECRET`, kunci diturunkan dari `JWT_SECRET`. Mengganti `MFA_SECRET`
+  (atau `JWT_SECRET` bila `MFA_SECRET` kosong) membuat semua admin harus
+  mendaftarkan ulang authenticator → reset dengan skrip di bawah.
+- Admin perlu kolom **email** terisi agar bisa memakai kode email cadangan.
+- Admin kehilangan HP dan tidak bisa akses email → reset dari folder `api/`:
+  ```
+  node scripts/reset-mfa.js event   <username>
+  node scripts/reset-mfa.js absensi <username>
+  ```
+
 **Generate random secret:**
 ```bash
 node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"

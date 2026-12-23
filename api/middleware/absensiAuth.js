@@ -12,6 +12,7 @@ import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import absensiDb from '../database/absensiDb.js';
 import { wibStamp } from '../utils/wib.js';
+import { stripMfaFields } from '../utils/mfaColumns.js';
 
 const ABSENSI_JWT_SECRET =
   process.env.ABSENSI_JWT_SECRET ||
@@ -41,7 +42,8 @@ export function absensiHasMinRole(role, required) {
 /** Buang kolom sensitif sebelum dikirim ke frontend. */
 export function sanitizeAbsensiUser(user) {
   if (!user) return null;
-  const { password_hash, login_attempts, locked_until, ...safe } = user;
+  const { password_hash, login_attempts, locked_until, ...rest } = user;
+  const safe = stripMfaFields(rest);
   return {
     ...safe,
     is_active: Number(safe.is_active) ? 1 : 0,
