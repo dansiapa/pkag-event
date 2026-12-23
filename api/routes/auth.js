@@ -5,11 +5,32 @@ import { generateToken, generateRefreshToken, revokeToken, verifyRefreshToken } 
 import { createSession, isSessionActive, updateSessionToken, getSession } from '../utils/sessions.js';
 import { validators } from '../middleware/validators.js';
 import { handleValidationErrors, sanitizeAll } from '../middleware/validator.js';
-import { authLimiter } from '../middleware/rateLimiter.js';
+import { authLimiter, mfaLimiter } from '../middleware/rateLimiter.js';
 import { sanitizeUser } from '../utils/helpers.js';
 import config from '../config.js';
+import { createMfaFlow, requiresMfa } from '../utils/mfa.js';
 
 const router = express.Router();
+
+/**
+ * Terbitkan sesi + token login (dipakai login biasa dan setelah MFA lolos).
+ * sid menautkan token ke sebuah sesi login, sehingga kebijakan multi_login
+ * bisa ditegakkan.
+ */
+async function issueLogin(user, req) {
+  const sessionId = await createSession(user, 'pending', req);
+  const accessToken = generateToken(user, sessionId);
+  const refreshToken = generateRefreshToken(user, sessionId);
+  await updateSessionToken(sessionId, accessToken);
+  return {
+    user: sanitizeUser(user),
+    accessToken,
+    refreshToken,
+    multi_login: Number(user.multi_login) ? 1 : 0
+  };
+}
+
+const mfa = createMfaFlow({ db, table: 'users', scope: 'event', issueLogin });
 
 // Max login attempts before lockout
 const MAX_LOGIN_ATTEMPTS = 5;
@@ -88,24 +109,24 @@ router.post('/login',
         'UPDATE users SET login_attempts = 0, locked_until = NULL WHERE id = ?'
       ).run(user.id);
       
-      // Generate tokens — sid menautkan token ke sebuah sesi login,
-      // sehingga kebijakan multi_login bisa ditegakkan.
-      const sessionId = await createSession(user, 'pending', req);
-      const accessToken = generateToken(user, sessionId);
-      const refreshToken = generateRefreshToken(user, sessionId);
-      await updateSessionToken(sessionId, accessToken);
-      
+      // Admin wajib MFA: password benar baru langkah pertama.
+      // Token akses diterbitkan setelah kode authenticator/email terverifikasi.
+      if (requiresMfa(user)) {
+        try {
+          const data = await mfa.startChallenge(user);
+          return res.json({ success: true, message: 'Masukkan kode verifikasi', data });
+        } catch (e) {
+          if (e.status) return res.status(e.status).json({ success: false, message: e.message });
+          throw e;
+        }
+      }
+
       res.json({
         success: true,
         message: 'Login successful',
-        data: {
-          user: sanitizeUser(user),
-          accessToken,
-          refreshToken,
-          multi_login: Number(user.multi_login) ? 1 : 0
-        }
+        data: await issueLogin(user, req)
       });
-      
+
     } catch (err) {
       console.error('Login error:', err);
       res.status(500).json({
@@ -115,6 +136,12 @@ router.post('/login',
     }
   }
 );
+
+// POST /api/auth/mfa/verify — langkah ke-2 login admin (kode authenticator / email)
+router.post('/mfa/verify', mfaLimiter, mfa.verifyHandler);
+
+// POST /api/auth/mfa/email — kirim kode cadangan ke email admin
+router.post('/mfa/email', mfaLimiter, mfa.emailHandler);
 
 // POST /api/auth/refresh
 router.post('/refresh', sanitizeAll, async (req, res) => {

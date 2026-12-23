@@ -36,6 +36,23 @@ export const authLimiter = rateLimit({
   skipSuccessfulRequests: false
 });
 
+// Rate limiter untuk langkah MFA (verifikasi kode / kirim kode email).
+// Terpisah dari authLimiter supaya satu login admin (login + verify) tidak
+// menghabiskan kuota login. Hanya request GAGAL yang dihitung; brute force
+// kode juga dibatasi per akun (5 salah → kunci 15 menit, lihat utils/mfa.js).
+export const mfaLimiter = rateLimit({
+  windowMs: config.rateLimit.windowMs,
+  max: 20,
+  message: {
+    success: false,
+    message: 'Terlalu banyak percobaan verifikasi. Coba lagi dalam 15 menit',
+    code: 'MFA_RATE_LIMIT'
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+  skipSuccessfulRequests: true
+});
+
 // Rate limiter for registration
 export const registrationLimiter = rateLimit({
   windowMs: config.rateLimit.windowMs,

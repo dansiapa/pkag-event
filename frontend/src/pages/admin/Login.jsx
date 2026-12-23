@@ -3,12 +3,31 @@ import { useNavigate } from 'react-router-dom';
 import { LogInIcon } from '../../components/icons';
 import { Button, Input, toast } from '../../components/ui';
 import { useAuthStore } from '../../hooks/useAuth';
+import MfaChallenge from '../../components/MfaChallenge';
 
 export default function Login() {
   const [form, setForm] = useState({ username: '', password: '' });
   const [loading, setLoading] = useState(false);
+  const [mfa, setMfa] = useState(null); // langkah ke-2 untuk admin
   const navigate = useNavigate();
-  const { login } = useAuthStore();
+  const { login, verifyMfa, sendMfaEmail } = useAuthStore();
+
+  const goHome = () => {
+    // Usher hanya punya akses scanner — langsung ke sana, bukan ke dashboard admin.
+    const role = useAuthStore.getState().user?.role;
+    navigate(role === 'usher' ? '/officer/scanner' : '/admin');
+  };
+
+  const handleVerify = async (code, method) => {
+    const r = await verifyMfa(mfa.mfa_token, code, method);
+    if (r.success) goHome();
+    return r;
+  };
+
+  const backToLogin = () => {
+    setMfa(null);
+    setForm((f) => ({ ...f, password: '' }));
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -16,9 +35,9 @@ export default function Login() {
     try {
       const result = await login(form.username, form.password);
       if (result.success) {
-        // Usher hanya punya akses scanner — langsung ke sana, bukan ke dashboard admin.
-        const role = useAuthStore.getState().user?.role;
-        navigate(role === 'usher' ? '/officer/scanner' : '/admin');
+        goHome();
+      } else if (result.mfa) {
+        setMfa(result.mfa);
       } else {
         toast.error(result.message || 'Login gagal');
       }
@@ -41,6 +60,14 @@ export default function Login() {
           <div className="h-1.5 bg-[#E31937]" />
           
           <div className="p-8">
+            {mfa ? (
+              <MfaChallenge
+                challenge={mfa}
+                onVerify={handleVerify}
+                onSendEmail={() => sendMfaEmail(mfa.mfa_token)}
+                onCancel={backToLogin}
+              />
+            ) : (<>
             <div className="text-center mb-8">
               <div className="w-16 h-16 bg-[#002B5C] rounded-xl flex items-center justify-center mx-auto mb-4 shadow-lg">
                 <LogInIcon className="w-8 h-8 text-white" />
@@ -70,6 +97,7 @@ export default function Login() {
                 Masuk
               </Button>
             </form>
+            </>)}
           </div>
         </div>
         
