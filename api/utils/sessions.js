@@ -11,6 +11,7 @@
  */
 import crypto from 'crypto';
 import db from '../database/db.js';
+import { minutesSinceUtc } from '../database/driver.js';
 import config from '../config.js';
 
 export const hashToken = (token) => crypto.createHash('sha256').update(String(token)).digest('hex');
@@ -75,11 +76,10 @@ export async function createSession(user, token, req = {}) {
 export async function isSessionActive(sessionId) {
   if (!sessionId) return true; // token lama (sebelum fitur ini) tetap dihormati
   try {
-    // Ambil baris + hitung selisih menit sejak aktivitas terakhir langsung di SQL
-    // (CURRENT_TIMESTAMP & julianday berbahasa UTC -> aman dari beda zona waktu).
+    // Ambil baris sesi; waktu tersimpan sebagai teks UTC (CURRENT_TIMESTAMP).
     const row = await db.prepare(`
       SELECT id, expires_at, build_id,
-             (julianday('now') - julianday(COALESCE(last_seen_at, created_at))) * 1440.0 AS idle_min
+             last_seen_at, created_at
       FROM user_sessions WHERE session_id = ?
     `).get(sessionId);
     if (!row) return false;
@@ -98,7 +98,9 @@ export async function isSessionActive(sessionId) {
     }
 
     // (3) Tidak ada aktivitas > ambang idle -> anggap mati (auto-logout)
-    if (typeof row.idle_min === 'number' && row.idle_min > idleMinutes()) {
+    // Dihitung di JS (bukan julianday SQLite) agar sama di libSQL & Postgres
+    const idleMin = minutesSinceUtc(row.last_seen_at || row.created_at);
+    if (typeof idleMin === 'number' && idleMin > idleMinutes()) {
       await db.prepare('DELETE FROM user_sessions WHERE session_id = ?').run(sessionId);
       return false;
     }

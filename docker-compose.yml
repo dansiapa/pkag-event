@@ -1,0 +1,50 @@
+# Uji lokal setara AWS: aplikasi (image yang sama dengan produksi) + PostgreSQL.
+#
+#   docker compose up --build
+#   buka http://localhost:8080   (admin: buat dengan perintah di deploy/aws/README.md)
+#
+# Data Postgres disimpan di volume `pgdata` (hapus: docker compose down -v).
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: pkag
+      POSTGRES_PASSWORD: pkag-local-only
+      POSTGRES_DB: pkag
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pkag -d pkag"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  app:
+    build:
+      context: .
+      args:
+        BUILD_ID: local
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+    environment:
+      DB_DRIVER: postgres
+      DATABASE_URL: postgres://pkag:pkag-local-only@db:5432/pkag
+      DATABASE_SSL: disable           # Postgres lokal tanpa SSL; RDS memakai "verify"
+      JWT_SECRET: ${JWT_SECRET:-local-dev-jwt-secret-ganti-di-produksi}
+      COOKIE_SECRET: ${COOKIE_SECRET:-local-dev-cookie-secret-ganti-di-produksi}
+      APP_URL: http://localhost:8080
+      FRONTEND_URL: http://localhost:8080
+      # Opsional — isi bila ingin menguji fitur terkait:
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME:-}
+      CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY:-}
+      CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET:-}
+      APPS_SCRIPT_UPLOAD_URL: ${APPS_SCRIPT_UPLOAD_URL:-}
+
+volumes:
+  pgdata:

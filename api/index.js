@@ -1,6 +1,9 @@
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import cookieParser from 'cookie-parser';
 
 import config from './config.js';
@@ -122,6 +125,22 @@ app.use('/api/forms', formsRoutes);
 // Modul absensi (terpisah): tabel absensi_*, autentikasi JWT sendiri.
 // Dipasang sebelum router wildcard mana pun agar tidak tertutup pola lain.
 app.use('/api/absensi', absensiRoutes);
+
+// Frontend statis (build Vite) — dipakai saat jalan sebagai satu container
+// (Docker / AWS App Runner). Di Vercel folder ini tidak ada, jadi dilewati.
+const frontendDist = process.env.FRONTEND_DIST
+  || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../frontend/dist');
+if (process.env.SERVE_FRONTEND !== 'false' && fs.existsSync(path.join(frontendDist, 'index.html'))) {
+  // Aset ber-hash (assets/*) aman di-cache lama; index.html selalu dicek ulang
+  app.use('/assets', express.static(path.join(frontendDist, 'assets'), { immutable: true, maxAge: '1y' }));
+  app.use(express.static(frontendDist, { index: false, maxAge: '1h' }));
+  // SPA fallback: semua GET non-API → index.html (React Router yang menangani)
+  app.get(/^(?!\/api\/|\/health$).*/, (req, res) => {
+    res.set('Cache-Control', 'no-cache');
+    res.sendFile(path.join(frontendDist, 'index.html'));
+  });
+  console.log(`✅ Menyajikan frontend dari ${frontendDist}`);
+}
 
 // 404 handler
 app.use((req, res) => {

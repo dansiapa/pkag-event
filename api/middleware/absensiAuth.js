@@ -11,6 +11,7 @@
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import absensiDb from '../database/absensiDb.js';
+import { minutesSinceUtc } from '../database/driver.js';
 import { wibStamp } from '../utils/wib.js';
 
 const ABSENSI_JWT_SECRET =
@@ -143,10 +144,10 @@ export async function createAbsensiSession(user, token, req) {
 export async function isAbsensiSessionActive(sessionId) {
   if (!sessionId) return true;
   try {
-    // Hitung idle langsung di SQL (UTC, aman beda zona waktu)
+    // Ambil baris sesi; waktu tersimpan sebagai teks UTC (CURRENT_TIMESTAMP).
     const row = await absensiDb.prepare(`
       SELECT session_id, expires_at, build_id,
-             (julianday('now') - julianday(COALESCE(last_seen_at, created_at))) * 1440.0 AS idle_min
+             last_seen_at, created_at
       FROM absensi_sessions WHERE session_id = ?
     `).get(sessionId);
     if (!row) return false;
@@ -165,7 +166,9 @@ export async function isAbsensiSessionActive(sessionId) {
     }
 
     // (3) Tidak ada aktivitas > ambang idle -> anggap mati (auto-logout 5 menit)
-    if (typeof row.idle_min === 'number' && row.idle_min > absensiIdleMinutes()) {
+    // Dihitung di JS (bukan julianday SQLite) agar sama di libSQL & Postgres
+    const idleMin = minutesSinceUtc(row.last_seen_at || row.created_at);
+    if (typeof idleMin === 'number' && idleMin > absensiIdleMinutes()) {
       try { await absensiDb.prepare('DELETE FROM absensi_sessions WHERE session_id = ?').run(sessionId); } catch {}
       return false;
     }

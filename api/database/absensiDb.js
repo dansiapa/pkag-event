@@ -9,7 +9,7 @@
  *  - Inisialisasi hanya dijalankan saat ada request ke /api/absensi/*.
  */
 
-import { createClient } from '@libsql/client';
+import { createDbClient, runSchema } from './driver.js';
 import bcrypt from 'bcryptjs';
 import { ABSENSI_SCHEMA } from './absensiSchema.js';
 import { wibDateTime, wibStamp } from '../utils/wib.js';
@@ -17,7 +17,8 @@ import { wibDateTime, wibStamp } from '../utils/wib.js';
 const DEFAULT_TURSO_URL = 'libsql://pkag-event-dansiapa.aws-ap-northeast-1.turso.io';
 
 // Kredensial: utamakan env ABSENSI_* bila suatu saat DB dipisah total.
-const client = createClient({
+const client = createDbClient({
+  pgUrl: process.env.ABSENSI_DATABASE_URL || process.env.DATABASE_URL,
   url:
     process.env.ABSENSI_TURSO_DATABASE_URL ||
     process.env.TURSO_DATABASE_URL ||
@@ -131,15 +132,7 @@ export async function initAbsensiDatabase() {
       .map((s) => s.trim())
       .filter((s) => s.length > 0);
 
-    for (const stmt of statements) {
-      try {
-        await client.execute(stmt);
-      } catch (e) {
-        if (!String(e.message || '').includes('already exists')) {
-          console.error('[ABSENSI] Schema error:', e.message);
-        }
-      }
-    }
+    await runSchema(client, statements, 'ABSENSI');
 
     // Migrasi ringan: pastikan kolom baru ada pada deployment lama
     const migrations = [

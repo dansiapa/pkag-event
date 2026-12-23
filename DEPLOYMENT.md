@@ -1,5 +1,8 @@
 # PKAG Event - Deployment Guide
 
+> **Hosting di AWS (App Runner + RDS PostgreSQL)?** Lihat [deploy/aws/README.md](deploy/aws/README.md).
+> Panduan di bawah ini untuk Vercel + Turso (tetap didukung).
+
 ## 🚀 Deploy ke Vercel (Gratis)
 
 ### Prerequisites

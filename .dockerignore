@@ -1,0 +1,19 @@
+# Jangan ikutkan dependency lokal, rahasia, database lokal, dan hasil build lama
+**/node_modules
+**/.env
+**/.env.*
+!deploy/aws/app.env.example
+api/*.db
+api/*.db-*
+api/run.out
+api/run.err
+api/**/*.stackdump
+frontend/dist
+backend
+apps-script
+docs
+.git
+.github
+.vscode
+.claude
+*.log

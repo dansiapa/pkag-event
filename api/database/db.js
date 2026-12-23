@@ -1,10 +1,11 @@
-import { createClient } from '@libsql/client';
+import { createDbClient, isPostgres, runSchema } from './driver.js';
 import { generateTicketCode } from '../utils/qr.js';
 
-// Turso connection
-const client = createClient({
+// Koneksi DB: Turso/libSQL (bawaan) atau PostgreSQL bila DB_DRIVER=postgres
+const client = createDbClient({
   url: process.env.TURSO_DATABASE_URL || 'libsql://pkag-event-dansiapa.aws-ap-northeast-1.turso.io',
-  authToken: process.env.TURSO_AUTH_TOKEN || ''
+  authToken: process.env.TURSO_AUTH_TOKEN || '',
+  pgUrl: process.env.DATABASE_URL,
 });
 
 // Wrapper to match better-sqlite3 API (synchronous-like but actually async)
@@ -315,15 +316,7 @@ export async function initDatabase() {
     .map(s => s.trim())
     .filter(s => s.length > 0);
   
-  for (const stmt of statements) {
-    try {
-      await client.execute(stmt);
-    } catch (e) {
-      if (!e.message.includes('already exists')) {
-        console.error('Schema error:', e.message);
-      }
-    }
-  }
+  await runSchema(client, statements, 'DB');
   
   // Migration: Add ticket_count column if not exists
   try {
@@ -433,7 +426,7 @@ export async function initDatabase() {
 
   await backfillEventTickets();
 
-  console.log('✅ Database initialized (Turso)');
+  console.log(`✅ Database initialized (${client.driver === 'postgres' ? 'PostgreSQL' : 'Turso/libSQL'})`);
 }
 
 /**
@@ -446,6 +439,8 @@ export async function initDatabase() {
  * Idempoten: dilewati bila definisi tabel sudah memuat 'usher'.
  */
 async function migrateUsersRoleUsher() {
+  // Khusus SQLite (sqlite_master). Di Postgres tabel dibuat langsung dengan role 'usher'.
+  if (isPostgres) return;
   try {
     const r = await client.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='users'");
     const ddl = String(r.rows?.[0]?.sql || '');
