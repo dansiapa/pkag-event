@@ -8,8 +8,15 @@
 # Jalankan lokal (lihat docker-compose.yml untuk versi lengkap dengan Postgres):
 #   docker run -p 8080:8080 --env-file deploy/aws/app.env.example pkag-event
 
+# ---------- 0) Basis build: npm dikunci ke versi mayor yang sama dengan laptop dev ----------
+# Lock file (package-lock.json) dibuat oleh npm 11; npm 10 bawaan node:22 menolaknya.
+# Ganti lewat --build-arg NPM_VERSION=... bila tim pindah versi npm.
+FROM node:22-bookworm-slim AS build-base
+ARG NPM_VERSION=11
+RUN npm install -g npm@${NPM_VERSION} --no-audit --no-fund && npm -v
+
 # ---------- 1) Build frontend ----------
-FROM node:22-bookworm-slim AS frontend
+FROM build-base AS frontend
 WORKDIR /app/frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -17,7 +24,7 @@ COPY frontend/ ./
 RUN npm run build
 
 # ---------- 2) Dependency API (production saja) ----------
-FROM node:22-bookworm-slim AS api-deps
+FROM build-base AS api-deps
 WORKDIR /app/api
 COPY api/package.json api/package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund
