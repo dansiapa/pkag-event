@@ -18,11 +18,35 @@ import {
   authenticateAbsensi,
 } from '../../middleware/absensiAuth.js';
 import { wibStamp } from '../../utils/wib.js';
+import { mfaLimiter } from '../../middleware/rateLimiter.js';
+import { createMfaFlow, requiresMfa } from '../../utils/mfa.js';
 
 const router = express.Router();
 
 const MAX_LOGIN_ATTEMPTS = 5;
 const LOCKOUT_MS = 15 * 60 * 1000;
+
+/** Terbitkan sesi + token login (login biasa dan setelah MFA lolos). */
+async function issueLogin(user, req) {
+  const sessionId = await createAbsensiSession(user, 'pending', req);
+  const accessToken = generateAbsensiToken(user, sessionId);
+  const refreshToken = generateAbsensiRefreshToken(user, sessionId);
+  await updateAbsensiSessionToken(sessionId, accessToken);
+  return {
+    user: sanitizeAbsensiUser(user),
+    accessToken,
+    refreshToken,
+    server_time: wibStamp(),
+  };
+}
+
+const mfa = createMfaFlow({ db: absensiDb, table: 'absensi_users', scope: 'absensi', issueLogin });
+
+// POST /api/absensi/auth/mfa/verify — langkah ke-2 login admin absensi
+router.post('/mfa/verify', mfaLimiter, mfa.verifyHandler);
+
+// POST /api/absensi/auth/mfa/email — kirim kode cadangan ke email admin
+router.post('/mfa/email', mfaLimiter, mfa.emailHandler);
 
 // POST /api/absensi/auth/login
 router.post('/login', async (req, res) => {
@@ -80,20 +104,21 @@ router.post('/login', async (req, res) => {
       .prepare('UPDATE absensi_users SET login_attempts = 0, locked_until = NULL WHERE id = ?')
       .run(user.id);
 
-    const sessionId = await createAbsensiSession(user, 'pending', req);
-    const accessToken = generateAbsensiToken(user, sessionId);
-    const refreshToken = generateAbsensiRefreshToken(user, sessionId);
-    await updateAbsensiSessionToken(sessionId, accessToken);
+    // Admin wajib MFA: token akses diterbitkan setelah kode terverifikasi.
+    if (requiresMfa(user)) {
+      try {
+        const data = await mfa.startChallenge(user);
+        return res.json({ success: true, message: 'Masukkan kode verifikasi', data });
+      } catch (e) {
+        if (e.status) return res.status(e.status).json({ success: false, message: e.message });
+        throw e;
+      }
+    }
 
     res.json({
       success: true,
       message: 'Login absensi berhasil',
-      data: {
-        user: sanitizeAbsensiUser(user),
-        accessToken,
-        refreshToken,
-        server_time: wibStamp(),
-      },
+      data: await issueLogin(user, req),
     });
   } catch (err) {
     console.error('[ABSENSI] login error:', err);

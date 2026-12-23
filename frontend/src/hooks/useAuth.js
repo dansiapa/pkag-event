@@ -13,18 +13,50 @@ export const useAuthStore = create(
         try {
           const response = await api.post('/auth/login', { username, password });
           if (response.data.success) {
-            const { user, accessToken, refreshToken } = response.data.data;
-            set({ user, token: accessToken, refreshToken, isAuthenticated: true });
-            api.defaults.headers.common['Authorization'] = `Bearer ${accessToken}`;
+            // Admin: password benar → lanjut langkah MFA (belum ada token)
+            if (response.data.data?.mfa_required) {
+              return { success: false, mfa: response.data.data };
+            }
+            get()._applyLogin(response.data.data);
             return { success: true };
           }
           return { success: false, message: response.data.message };
         } catch (error) {
-          return { 
-            success: false, 
-            message: error.response?.data?.message || 'Login failed' 
+          return {
+            success: false,
+            message: error.response?.data?.message || 'Login failed'
           };
         }
+      },
+
+      // Langkah ke-2 login admin: kode authenticator ('totp') atau email ('email')
+      verifyMfa: async (mfaToken, code, method = 'totp') => {
+        try {
+          const response = await api.post('/auth/mfa/verify', { mfa_token: mfaToken, code, method });
+          if (response.data.success) {
+            get()._applyLogin(response.data.data);
+            return { success: true };
+          }
+          return { success: false, message: response.data.message };
+        } catch (error) {
+          const d = error.response?.data;
+          return { success: false, message: d?.message || 'Verifikasi gagal', expired: d?.code === 'MFA_EXPIRED' };
+        }
+      },
+
+      sendMfaEmail: async (mfaToken) => {
+        try {
+          const response = await api.post('/auth/mfa/email', { mfa_token: mfaToken });
+          return { success: !!response.data.success, message: response.data.message };
+        } catch (error) {
+          const d = error.response?.data;
+          return { success: false, message: d?.message || 'Gagal mengirim kode', expired: d?.code === 'MFA_EXPIRED' };
+        }
+      },
+
+      _applyLogin: ({ user, accessToken, refreshToken }) => {
+        set({ user, token: accessToken, refreshToken, isAuthenticated: true });
+        api.defaults.headers.common['Authorization'] = `Bearer ${accessToken}`;
       },
       
       logout: async () => {

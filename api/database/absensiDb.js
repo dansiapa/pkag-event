@@ -10,6 +10,7 @@
  */
 
 import { createDbClient, runSchema } from './driver.js';
+import { MFA_COLUMNS } from '../utils/mfaColumns.js';
 import bcrypt from 'bcryptjs';
 import { ABSENSI_SCHEMA } from './absensiSchema.js';
 import { wibDateTime, wibStamp } from '../utils/wib.js';
@@ -164,6 +165,8 @@ export async function initAbsensiDatabase() {
       // Link Google Maps titik jemput / antar (opsional)
       'ALTER TABLE absensi_form_responses ADD COLUMN pickup_maps_url TEXT',
       'ALTER TABLE absensi_form_responses ADD COLUMN dropoff_maps_url TEXT',
+      // MFA admin (TOTP + kode email cadangan)
+      ...MFA_COLUMNS.map(([col, type]) => `ALTER TABLE absensi_users ADD COLUMN ${col} ${type}`),
     ];
     for (const sql of migrations) {
       try { await client.execute(sql); } catch { /* kolom sudah ada */ }

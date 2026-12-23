@@ -1,5 +1,6 @@
 import { createDbClient, isPostgres, runSchema } from './driver.js';
 import { generateTicketCode } from '../utils/qr.js';
+import { MFA_COLUMNS } from '../utils/mfaColumns.js';
 
 // Koneksi DB: Turso/libSQL (bawaan) atau PostgreSQL bila DB_DRIVER=postgres
 const client = createDbClient({
@@ -423,6 +424,16 @@ export async function initDatabase() {
   } catch (e) { /* sudah ada */ }
 
   await migrateUsersRoleUsher();
+
+  // ---- MFA admin (TOTP + kode email cadangan) ----
+  // Dijalankan SETELAH migrateUsersRoleUsher karena migrasi itu membangun
+  // ulang tabel users hanya dengan kolom lama.
+  for (const [col, type] of MFA_COLUMNS) {
+    try {
+      await client.execute(`ALTER TABLE users ADD COLUMN ${col} ${type}`);
+      console.log(`✅ Added users.${col} column`);
+    } catch (e) { /* sudah ada */ }
+  }
 
   await backfillEventTickets();
 

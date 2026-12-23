@@ -22,10 +22,12 @@ export const useAbsensiAuthStore = create(
         try {
           const response = await absensiApi.post('/auth/login', { username, password });
           if (response.data.success) {
-            const { user, accessToken, refreshToken } = response.data.data;
-            set({ user, token: accessToken, refreshToken, isAuthenticated: true });
-            absensiApi.defaults.headers.common['Authorization'] = `Bearer ${accessToken}`;
-            return { success: true, user };
+            // Admin: password benar → lanjut langkah MFA (belum ada token)
+            if (response.data.data?.mfa_required) {
+              return { success: false, mfa: response.data.data };
+            }
+            get()._applyLogin(response.data.data);
+            return { success: true, user: response.data.data.user };
           }
           return { success: false, message: response.data.message };
         } catch (error) {
@@ -35,6 +37,36 @@ export const useAbsensiAuthStore = create(
             status: error.response?.status,
           };
         }
+      },
+
+      // Langkah ke-2 login admin: kode authenticator ('totp') atau email ('email')
+      verifyMfa: async (mfaToken, code, method = 'totp') => {
+        try {
+          const response = await absensiApi.post('/auth/mfa/verify', { mfa_token: mfaToken, code, method });
+          if (response.data.success) {
+            get()._applyLogin(response.data.data);
+            return { success: true, user: response.data.data.user };
+          }
+          return { success: false, message: response.data.message };
+        } catch (error) {
+          const d = error.response?.data;
+          return { success: false, message: d?.message || 'Verifikasi gagal', expired: d?.code === 'MFA_EXPIRED' };
+        }
+      },
+
+      sendMfaEmail: async (mfaToken) => {
+        try {
+          const response = await absensiApi.post('/auth/mfa/email', { mfa_token: mfaToken });
+          return { success: !!response.data.success, message: response.data.message };
+        } catch (error) {
+          const d = error.response?.data;
+          return { success: false, message: d?.message || 'Gagal mengirim kode', expired: d?.code === 'MFA_EXPIRED' };
+        }
+      },
+
+      _applyLogin: ({ user, accessToken, refreshToken }) => {
+        set({ user, token: accessToken, refreshToken, isAuthenticated: true });
+        absensiApi.defaults.headers.common['Authorization'] = `Bearer ${accessToken}`;
       },
 
       logout: async () => {

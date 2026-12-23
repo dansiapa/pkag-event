@@ -218,4 +218,63 @@ export async function sendTicketEmail({ to, fullName, eventName, eventDate, loca
   }
 }
 
-export default { sendTicketEmail, isMailerConfigured, buildTicketUrl };
+/**
+ * Kirim kode verifikasi MFA (cadangan bila authenticator tidak tersedia).
+ * Tidak pernah throw — mengembalikan { sent, error }.
+ */
+export async function sendMfaCodeEmail({ to, fullName, code, context = 'Admin PKAG Event' }) {
+  if (!resend) return { sent: false, error: 'Email belum dikonfigurasi (RESEND_API_KEY kosong)' };
+  if (!to) return { sent: false, error: 'Alamat email kosong' };
+
+  const html = `
+<!DOCTYPE html>
+<html lang="id">
+<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /></head>
+<body style="margin:0;padding:0;background:#f1f5f9;font-family:'Segoe UI',Arial,Helvetica,sans-serif;">
+  <div style="max-width:480px;margin:0 auto;padding:24px 16px;">
+    <div style="background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e2e8f0;">
+      <div style="background:#002B5C;padding:20px;text-align:center;">
+        <h1 style="margin:0;color:#ffffff;font-size:18px;">Kode Verifikasi Login</h1>
+        <p style="margin:6px 0 0;color:#c9d6e8;font-size:13px;">${escapeHtml(context)}</p>
+      </div>
+      <div style="padding:24px;text-align:center;">
+        <p style="margin:0 0 16px;color:#334155;font-size:14px;">Halo ${escapeHtml(fullName || 'Admin')}, gunakan kode berikut untuk menyelesaikan login:</p>
+        <p style="margin:0;font-family:Consolas,monospace;font-size:32px;font-weight:700;letter-spacing:8px;color:#002B5C;">${escapeHtml(code)}</p>
+        <p style="margin:16px 0 0;color:#64748b;font-size:13px;">Kode berlaku 5 menit dan hanya bisa dipakai sekali.</p>
+        <p style="margin:16px 0 0;color:#E31937;font-size:12px;line-height:1.6;">
+          Jika Anda tidak sedang login, abaikan email ini dan segera ganti password Anda —
+          seseorang mungkin sudah mengetahui password Anda.
+        </p>
+      </div>
+    </div>
+  </div>
+</body>
+</html>`;
+
+  const text = [
+    `Kode verifikasi login ${context}: ${code}`,
+    'Berlaku 5 menit dan hanya bisa dipakai sekali.',
+    '',
+    'Jika Anda tidak sedang login, abaikan email ini dan segera ganti password Anda.',
+  ].join('\n');
+
+  try {
+    const { data, error } = await resend.emails.send({
+      from: mailFrom,
+      to: [to],
+      subject: `Kode verifikasi login: ${code}`,
+      html,
+      text,
+    });
+    if (error) {
+      console.error('Mailer: Resend error (MFA)', error);
+      return { sent: false, error: error.message || 'Gagal mengirim email' };
+    }
+    return { sent: true, id: data?.id };
+  } catch (err) {
+    console.error('Mailer: sendMfaCodeEmail error', err);
+    return { sent: false, error: err.message || 'Gagal mengirim email' };
+  }
+}
+
+export default { sendTicketEmail, sendMfaCodeEmail, isMailerConfigured, buildTicketUrl };

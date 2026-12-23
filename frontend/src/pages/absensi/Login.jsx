@@ -3,14 +3,30 @@ import { useNavigate } from 'react-router-dom';
 import { Button, Input, Card, toast } from '../../components/ui';
 import { AlertCircleIcon, UsersIcon } from '../../components/icons';
 import { useAbsensiAuthStore } from '../../hooks/useAbsensiAuth';
+import MfaChallenge from '../../components/MfaChallenge';
 import { wibNowDisplay, wibNowTime } from '../../utils/wib';
 
 export default function AbsensiLogin() {
   const navigate = useNavigate();
-  const { login, isAuthenticated, user } = useAbsensiAuthStore();
+  const { login, verifyMfa, sendMfaEmail, isAuthenticated, user } = useAbsensiAuthStore();
   const [form, setForm] = useState({ username: '', password: '' });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  const [mfa, setMfa] = useState(null); // langkah ke-2 untuk admin
+
+  const handleVerify = async (code, method) => {
+    const r = await verifyMfa(mfa.mfa_token, code, method);
+    if (r.success) {
+      toast.success('Login berhasil');
+      navigate(r.user?.role === 'anggota' ? '/absensi/scan' : '/absensi', { replace: true });
+    }
+    return r;
+  };
+
+  const backToLogin = () => {
+    setMfa(null);
+    setForm((f) => ({ ...f, password: '' }));
+  };
   const [clock, setClock] = useState(wibNowTime());
 
   // Jam WIB berjalan di layar login — memudahkan panitia memastikan waktu server
@@ -44,6 +60,8 @@ export default function AbsensiLogin() {
         toast.success('Login berhasil');
         const role = result.user?.role;
         navigate(role === 'anggota' ? '/absensi/scan' : '/absensi', { replace: true });
+      } else if (result.mfa) {
+        setMfa(result.mfa);
       } else {
         setError(result.message || 'Login gagal');
         toast.error(result.message || 'Login gagal');
@@ -68,6 +86,14 @@ export default function AbsensiLogin() {
         </div>
 
         <Card className="p-6">
+          {mfa ? (
+            <MfaChallenge
+              challenge={mfa}
+              onVerify={handleVerify}
+              onSendEmail={() => sendMfaEmail(mfa.mfa_token)}
+              onCancel={backToLogin}
+            />
+          ) : (<>
           <h2 className="text-lg font-semibold text-gray-900 mb-1">Masuk</h2>
           <p className="text-sm text-gray-500 mb-5">
             Gunakan akun yang diberikan admin/koordinator
@@ -109,6 +135,7 @@ export default function AbsensiLogin() {
             Waktu layar mengikuti zona <strong>WIB (GMT+7)</strong> — sama dengan waktu
             yang tercatat pada absensi Anda.
           </p>
+          </>)}
         </Card>
 
         <p className="text-center text-white/50 text-xs mt-6">

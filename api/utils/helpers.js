@@ -1,3 +1,5 @@
+import { stripMfaFields } from './mfaColumns.js';
+
 // Generate slug from text
 export function generateSlug(text) {
   return text
@@ -30,7 +32,7 @@ export function paginate(items, page = 1, limit = 10) {
 export function sanitizeUser(user) {
   if (!user) return null;
   const { password_hash, login_attempts, locked_until, ...safe } = user;
-  return safe;
+  return stripMfaFields(safe);
 }
 
 // Format date
