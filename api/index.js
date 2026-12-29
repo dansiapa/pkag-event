@@ -21,6 +21,7 @@ import galleryRoutes from './routes/gallery.js';
 import registrationsRoutes from './routes/registrations.js';
 import checkinRoutes from './routes/checkin.js';
 import settingsRoutes from './routes/settings.js';
+import siteRoutes from './routes/site.js';
 import usersRoutes from './routes/users.js';
 import formsRoutes from './routes/forms.js';
 import formsAdminRoutes from './routes/formsAdmin.js';
@@ -121,6 +122,8 @@ app.use('/api/gallery', galleryRoutes);
 app.use('/api/registrations', registrationsRoutes);
 app.use('/api/checkin', checkinRoutes);
 app.use('/api/settings', settingsRoutes);
+// Tampilan website (font, warna, section, halaman publik) + aset unggahan
+app.use('/api/site', siteRoutes);
 app.use('/api/users', usersRoutes);
 app.use('/api/email-prefixes', emailPrefixesRoutes);
 // Konsumsi: sesi + daftar barcode + scan pengambilan oleh usher

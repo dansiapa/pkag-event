@@ -313,6 +313,18 @@ CREATE INDEX IF NOT EXISTS idx_event_tickets_registration ON event_tickets(regis
 CREATE INDEX IF NOT EXISTS idx_event_tickets_event ON event_tickets(event_id);
 CREATE INDEX IF NOT EXISTS idx_checkin_logs_ticket ON checkin_logs(ticket_id);
 
+-- Aset tampilan website (font & gambar unggahan admin). Disimpan base64 di DB
+-- supaya tidak bergantung pada penyimpanan file (Vercel/AWS sama).
+CREATE TABLE IF NOT EXISTS site_assets (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    filename TEXT,
+    mime TEXT NOT NULL,
+    size INTEGER DEFAULT 0,
+    data TEXT NOT NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
 `;
 
 // Initialize database
