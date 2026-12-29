@@ -73,5 +73,15 @@ if (existing) {
 
 console.log(`   Username : ${username}`);
 console.log(`   Password : ${password}`);
-console.log(`   DB       : ${process.env.TURSO_DATABASE_URL}\n`);
+// Tampilkan target DB tanpa password (Postgres: host/nama DB; Turso: URL).
+function dbTarget() {
+  if (String(process.env.DB_DRIVER || "").toLowerCase() === "postgres") {
+    try {
+      const u = new URL(process.env.DATABASE_URL || "");
+      return `postgres://${u.hostname}:${u.port || 5432}${u.pathname}`;
+    } catch { return "postgres (DATABASE_URL tidak valid)"; }
+  }
+  return process.env.TURSO_DATABASE_URL || "(TURSO_DATABASE_URL kosong)";
+}
+console.log(`   DB       : ${dbTarget()}\n`);
 process.exit(0);
