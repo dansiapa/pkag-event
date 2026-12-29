@@ -11,6 +11,8 @@ import EventDetail from './pages/public/EventDetail';
 import Register from './pages/public/Register';
 import Ticket from './pages/public/Ticket';
 import Gallery from './pages/public/Gallery';
+import About from './pages/public/About';
+import Help from './pages/public/Help';
 import FormPage from './pages/public/FormPage';
 
 // Admin pages
@@ -24,7 +26,7 @@ import AdminGallery from './pages/admin/Gallery';
 import AdminUsers from './pages/admin/Users';
 import AdminSettings from './pages/admin/Settings';
 import AdminRegistrations from './pages/admin/Registrations';
-import ThemeSettings from './pages/admin/ThemeSettings';
+import SiteAppearance from './pages/admin/SiteAppearance';
 import AdminForms from './pages/admin/Forms';
 import FormResponses from './pages/admin/FormResponses';
 
@@ -150,6 +152,8 @@ export default function App() {
         <Route path="/events/:slug/register" element={<Register />} />
         <Route path="/ticket/:code" element={<Ticket />} />
         <Route path="/gallery" element={<Gallery />} />
+        <Route path="/about" element={<About />} />
+        <Route path="/help" element={<Help />} />
         <Route path="/form/:slug" element={<FormPage />} />
         
         {/* Admin Routes */}
@@ -163,7 +167,9 @@ export default function App() {
           <Route path="gallery" element={<AdminGallery />} />
           <Route path="users" element={<ProtectedRoute requireAdmin><AdminUsers /></ProtectedRoute>} />
           <Route path="settings" element={<ProtectedRoute requireAdmin><AdminSettings /></ProtectedRoute>} />
-          <Route path="theme" element={<ProtectedRoute requireAdmin><ThemeSettings /></ProtectedRoute>} />
+          <Route path="site" element={<ProtectedRoute requireAdmin><SiteAppearance /></ProtectedRoute>} />
+          {/* Halaman Tema lama digantikan Tampilan Website */}
+          <Route path="theme" element={<Navigate to="/admin/site" replace />} />
           <Route path="forms" element={<ProtectedRoute requireAdmin><AdminForms /></ProtectedRoute>} />
           <Route path="forms/:id/responses" element={<ProtectedRoute requireAdmin><FormResponses /></ProtectedRoute>} />
         </Route>
