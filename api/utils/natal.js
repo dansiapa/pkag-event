@@ -11,7 +11,7 @@ export const NATAL = {
   batasUmurAnak: 15, // anak: < 15 tahun
 };
 
-/** Dewasa & pendamping memakai kuota tiket Natal Astra; anak memakai kuota Natal Anak. */
+/** Kuota: dewasa memakai kuota Natal Umum; anak + pendamping anak memakai kuota Natal Anak (lihat utils/capacity.js). */
 export const isAnak = (p) => p.category === 'anak';
 
 export const CATEGORIES = ['dewasa', 'anak', 'pendamping'];

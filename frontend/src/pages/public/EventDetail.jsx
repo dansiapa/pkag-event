@@ -34,7 +34,7 @@ export default function EventDetail() {
 
   const name = language === 'id' ? event.name_id : event.name_en;
   const description = language === 'id' ? event.description_id : event.description_en;
-  const isSoldOut = event.available_tickets <= 0;
+  const isSoldOut = event.available_tickets <= 0 && Number(event.allow_over_capacity) !== 1;
   const isClosed = !event.registration_open;
   const posterUrl = getImageUrl(event.poster_path);
 
@@ -99,7 +99,7 @@ export default function EventDetail() {
                     <UsersIcon className="w-5 h-5 text-blue-600 mt-0.5" />
                     <div>
                       <p className="font-medium text-slate-900 text-sm">{language === 'id' ? 'Kapasitas' : 'Capacity'}</p>
-                      <p className="text-slate-500 text-sm">{event.available_tickets} / {event.total_tickets} {t('events.seatsLeft')}</p>
+                      <p className="text-slate-500 text-sm">{Math.max(event.available_tickets, 0)} / {event.total_tickets} {t('events.seatsLeft')}</p>
                     </div>
                   </div>
                 </div>

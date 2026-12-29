@@ -12,6 +12,7 @@ import fs from 'fs';
 import crypto from 'crypto';
 import path from 'path';
 import config from '../config.js';
+import { syncAvailableTickets, mainUsedSql, anakUsedSql, mainCheckedSql, anakCheckedSql } from '../utils/capacity.js';
 
 const router = express.Router();
 
@@ -172,6 +173,11 @@ router.put('/:id',
       setClause.push('updated_at = CURRENT_TIMESTAMP');
       values.push(id);
       await db.prepare(`UPDATE events SET ${setClause.join(', ')} WHERE id = ?`).run(...values);
+
+      // Kapasitas diubah -> sisa tiket dihitung ulang dari tiket terdaftar.
+      if (req.body.total_tickets !== undefined) {
+        try { await syncAvailableTickets(db, id); } catch (e) { console.error('Sync available_tickets error:', e); }
+      }
       
       // Hapus poster lama (GCS / Cloudinary) setelah update berhasil (best effort)
       if (oldPosterToDelete) await deletePoster(oldPosterToDelete);
@@ -196,6 +202,117 @@ router.post('/:id/special-link', authenticateToken, requireAdmin, validators.idP
       res.json({ success: true, message: 'Link khusus diperbarui', data: { special_link_key: key, slug: existing.slug } });
     } catch (err) {
       console.error('Special link error:', err);
+      res.status(500).json({ success: false, message: 'Server error' });
+    }
+  }
+);
+
+/** Waktu "buka sampai" dari admin: kosong = tanpa batas, harus di masa depan. */
+function parseUntil(v, label) {
+  if (v === undefined || v === null || (typeof v === 'string' && (!v.trim() || v === 'null'))) return { value: null };
+  const t = Date.parse(String(v));
+  if (Number.isNaN(t)) return { error: `Waktu ${label} tidak valid` };
+  if (t <= Date.now()) return { error: `Waktu ${label} harus di masa depan` };
+  return { value: new Date(t).toISOString() };
+}
+
+// POST /api/events/:id/controls - Admin: buka/tutup pendaftaran & check-in kapan pun,
+// opsional "buka sampai <waktu>", dan izinkan melebihi kapasitas.
+// Body (semua opsional):
+//   registration: 'open' | 'close', registration_until: ISO | null
+//   checkin: 'open' | 'close', checkin_until: ISO | null
+//   allow_over_capacity: boolean
+router.post('/:id/controls', authenticateToken, requireAdmin, validators.idParam, handleValidationErrors,
+  async (req, res) => {
+    try {
+      const event = await db.prepare('SELECT id, registration_start FROM events WHERE id = ?').get(req.params.id);
+      if (!event) return res.status(404).json({ success: false, message: 'Event not found' });
+      const body = req.body || {};
+      const set = [], values = [];
+
+      if (body.registration !== undefined) {
+        if (body.registration === 'close') {
+          set.push('registration_open = 0');
+        } else if (body.registration === 'open') {
+          const u = parseUntil(body.registration_until, 'tutup pendaftaran');
+          if (u.error) return res.status(400).json({ success: false, message: u.error });
+          set.push('registration_open = 1', 'registration_end = ?');
+          values.push(u.value);
+          // "Buka sekarang": waktu mulai di masa depan tidak lagi menahan pendaftaran.
+          if (event.registration_start && Date.parse(event.registration_start) > Date.now()) {
+            set.push('registration_start = NULL');
+          }
+        } else {
+          return res.status(400).json({ success: false, message: 'registration harus open atau close' });
+        }
+      }
+
+      if (body.checkin !== undefined) {
+        if (body.checkin === 'close') {
+          set.push('checkin_open = 0');
+        } else if (body.checkin === 'open') {
+          const u = parseUntil(body.checkin_until, 'tutup check-in');
+          if (u.error) return res.status(400).json({ success: false, message: u.error });
+          set.push('checkin_open = 1', 'checkin_until = ?');
+          values.push(u.value);
+        } else {
+          return res.status(400).json({ success: false, message: 'checkin harus open atau close' });
+        }
+      }
+
+      if (body.allow_over_capacity !== undefined) {
+        set.push('allow_over_capacity = ?');
+        values.push(toBool(body.allow_over_capacity) ? 1 : 0);
+      }
+
+      if (!set.length) return res.status(400).json({ success: false, message: 'Tidak ada perubahan' });
+      set.push('updated_at = CURRENT_TIMESTAMP');
+      await db.prepare(`UPDATE events SET ${set.join(', ')} WHERE id = ?`).run(...values, event.id);
+
+      const updated = await db.prepare(`
+        SELECT id, registration_open, registration_start, registration_end,
+               checkin_open, checkin_until, allow_over_capacity
+        FROM events WHERE id = ?
+      `).get(event.id);
+      res.json({ success: true, message: 'Pengaturan event diperbarui', data: updated });
+    } catch (err) {
+      console.error('Event controls error:', err);
+      res.status(500).json({ success: false, message: 'Server error' });
+    }
+  }
+);
+
+// GET /api/events/:id/capacity - Admin: ringkasan kuota & check-in per kategori.
+router.get('/:id/capacity', authenticateToken, requireAdmin, validators.idParam, handleValidationErrors,
+  async (req, res) => {
+    try {
+      const id = req.params.id;
+      const row = await db.prepare(`
+        SELECT id, total_tickets, natal_anak_quota, natal_anak_enabled, event_concept,
+               registration_open, registration_start, registration_end,
+               checkin_open, checkin_until, allow_over_capacity,
+               ${mainUsedSql('?')} AS main_used, ${anakUsedSql('?')} AS anak_used,
+               ${mainCheckedSql('?')} AS main_checked, ${anakCheckedSql('?')} AS anak_checked
+        FROM events WHERE id = ?
+      `).get(id, id, id, id, id, id, id);
+      if (!row) return res.status(404).json({ success: false, message: 'Event not found' });
+      const n = (v) => Number(v) || 0;
+      res.json({
+        success: true,
+        data: {
+          natal: isNatalAstra(row.event_concept) && Number(row.natal_anak_enabled) === 1,
+          main: { capacity: n(row.total_tickets), registered: n(row.main_used), checked_in: n(row.main_checked) },
+          anak: { capacity: n(row.natal_anak_quota), registered: n(row.anak_used), checked_in: n(row.anak_checked) },
+          registration_open: n(row.registration_open) === 1,
+          registration_start: row.registration_start || null,
+          registration_end: row.registration_end || null,
+          checkin_open: row.checkin_open == null ? true : n(row.checkin_open) === 1,
+          checkin_until: row.checkin_until || null,
+          allow_over_capacity: n(row.allow_over_capacity) === 1,
+        },
+      });
+    } catch (err) {
+      console.error('Event capacity error:', err);
       res.status(500).json({ success: false, message: 'Server error' });
     }
   }

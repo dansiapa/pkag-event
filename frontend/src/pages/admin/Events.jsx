@@ -278,9 +278,18 @@ export default function AdminEvents() {
                   Maks {event.max_ticket_per_person || 2} tiket/orang
                 </p>
               </div>
-              <div className="flex items-center gap-2 text-sm text-gray-500">
+              {/* Jumlah TERDAFTAR / kapasitas (dihitung server dari tiket).
+                  Natal: Umum = dewasa; Anak = anak + pendamping anak. */}
+              <div className="flex items-center gap-2 text-sm text-gray-500" title="Tiket terdaftar / kapasitas">
                 <UsersIcon className="w-4 h-4" />
-                <span>{event.available_tickets}/{event.total_tickets}</span>
+                {Number(event.natal_anak_enabled) === 1 ? (
+                  <span className="text-right leading-tight">
+                    <span className="block">Umum {event.main_used ?? 0}/{event.total_tickets}</span>
+                    <span className="block text-xs">Anak {event.natal_anak_used ?? 0}/{event.natal_anak_quota || 0}</span>
+                  </span>
+                ) : (
+                  <span>{event.main_used ?? 0}/{event.total_tickets}</span>
+                )}
               </div>
               {isAdmin && (
                 <div className="flex gap-1">
@@ -341,7 +350,7 @@ export default function AdminEvents() {
                   </span>
                   <span className="block text-xs text-gray-500 mt-0.5">
                     {form.natal_anak_enabled
-                      ? 'Form registrasi memakai daftar peserta (1 QR maks. 5 orang). Dewasa & pendamping memakai "Total Tiket"; anak memakai kuota Natal Anak.'
+                      ? 'Form registrasi memakai daftar peserta (1 QR maks. 5 orang). Dewasa memakai "Total Tiket" (Natal Umum); anak & pendamping anak memakai kuota Natal Anak.'
                       : 'Nonaktif — event ini tanpa sesi Natal Anak.'}
                   </span>
                 </span>

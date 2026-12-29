@@ -5,6 +5,7 @@ import { handleValidationErrors } from '../middleware/validator.js';
 import { validators } from '../middleware/validators.js';
 import { decodeHtml } from '../utils/entities.js';
 import { isNatalRegistration } from '../utils/natal.js';
+import { checkinState } from '../utils/capacity.js';
 
 const router = express.Router();
 
@@ -42,6 +43,23 @@ async function findTicketWithRegistration(code) {
 
 /** Nama yang tersimpan ter-escape HTML oleh sanitizer — kembalikan apa adanya. */
 const plain = (v) => (v == null ? v : decodeHtml(v));
+
+/** Tolak check-in bila admin menutup check-in / waktunya sudah lewat. null = boleh. */
+async function checkinClosedResponse(eventId) {
+  const ev = await db.prepare('SELECT checkin_open, checkin_until FROM events WHERE id = ?').get(eventId);
+  const st = checkinState(ev);
+  if (st.open) return null;
+  const wib = (iso) => new Date(iso).toLocaleString('id-ID', {
+    timeZone: 'Asia/Jakarta', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit',
+  }) + ' WIB';
+  return {
+    success: false,
+    status: 'checkin_closed',
+    message: st.reason === 'expired'
+      ? `Check-in sudah ditutup sejak ${wib(st.until)}`
+      : 'Check-in sedang ditutup oleh panitia',
+  };
+}
 
 // GET /api/checkin/lookup/:eventId/:code?session_id= - Usher: buka satu QR
 // Mengembalikan pendaftaran + SEMUA tiket/peserta di dalamnya (Natal: 1 QR = s/d 5 orang)
@@ -220,6 +238,9 @@ router.post('/:eventId/:code',
         });
       }
       
+      const closed = await checkinClosedResponse(registration.event_id);
+      if (closed) return res.status(403).json(closed);
+
       // Status check-in dibaca dari baris TIKET, bukan pendaftaran, sehingga
       // tiket ke-2 dari 4 tetap bisa discan walau tiket ke-1 sudah hadir.
       const currentStatus = ticket
@@ -352,6 +373,83 @@ router.post('/undo/:eventId/:code',
     }
   }
 );
+
+/**
+ * Hadir Semua / Reset Semua untuk satu pendaftaran (semua tiketnya).
+ * `code` boleh kode utama pendaftaran atau kode salah satu tiketnya.
+ */
+async function bulkCheckin(req, res, action) {
+  try {
+    const { eventId, code } = req.params;
+    const found = await findTicketWithRegistration(code);
+    if (!found) return res.status(404).json({ success: false, message: 'Tiket tidak ditemukan' });
+    const { registration } = found;
+    if (registration.event_id !== parseInt(eventId)) {
+      return res.status(400).json({ success: false, message: 'Tiket bukan untuk event ini' });
+    }
+    if (registration.status === 'cancelled') {
+      return res.status(400).json({ success: false, message: 'Tiket sudah dibatalkan' });
+    }
+    if (action === 'check_in') {
+      const closed = await checkinClosedResponse(registration.event_id);
+      if (closed) return res.status(403).json(closed);
+    }
+
+    const from = action === 'check_in' ? 'pending' : 'checked_in';
+    const tickets = await db.prepare(`
+      SELECT id FROM event_tickets
+      WHERE registration_id = ? AND status != 'cancelled' AND check_in_status = ?
+    `).all(registration.id, from);
+    const hasTicketRows = await db.prepare('SELECT COUNT(*) AS c FROM event_tickets WHERE registration_id = ?').get(registration.id);
+
+    const now = new Date().toISOString();
+    const stmts = [];
+    if (Number(hasTicketRows?.c) > 0) {
+      for (const t of tickets) {
+        stmts.push(action === 'check_in'
+          ? { sql: `UPDATE event_tickets SET check_in_status = 'checked_in', checked_in_at = ?, checked_in_by = ? WHERE id = ?`, args: [now, req.user.id, t.id] }
+          : { sql: `UPDATE event_tickets SET check_in_status = 'pending', checked_in_at = NULL, checked_in_by = NULL WHERE id = ?`, args: [t.id] });
+        stmts.push({
+          sql: 'INSERT INTO checkin_logs (registration_id, ticket_id, officer_id, action) VALUES (?, ?, ?, ?)',
+          args: [registration.id, t.id, req.user.id, action === 'check_in' ? 'check_in' : 'undo'],
+        });
+      }
+    } else if (registration.check_in_status === from) {
+      // Data lama tanpa baris tiket.
+      stmts.push(action === 'check_in'
+        ? { sql: `UPDATE registrations SET check_in_status = 'checked_in', checked_in_at = ?, checked_in_by = ? WHERE id = ?`, args: [now, req.user.id, registration.id] }
+        : { sql: `UPDATE registrations SET check_in_status = 'pending', checked_in_at = NULL, checked_in_by = NULL WHERE id = ?`, args: [registration.id] });
+      stmts.push({
+        sql: 'INSERT INTO checkin_logs (registration_id, officer_id, action) VALUES (?, ?, ?)',
+        args: [registration.id, req.user.id, action === 'check_in' ? 'check_in' : 'undo'],
+      });
+    }
+    const changed = Number(hasTicketRows?.c) > 0 ? tickets.length : (stmts.length ? 1 : 0);
+    if (!changed) {
+      return res.status(400).json({
+        success: false,
+        message: action === 'check_in' ? 'Semua tiket sudah hadir' : 'Belum ada tiket yang hadir',
+      });
+    }
+    await db.batch(stmts, 'write');
+    res.json({
+      success: true,
+      message: action === 'check_in' ? `${changed} tiket ditandai hadir` : `${changed} tiket direset`,
+      data: { changed },
+    });
+  } catch (err) {
+    console.error('Bulk check-in error:', err);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+}
+
+// POST /api/checkin/all/:eventId/:code - Officer/Admin: Hadir Semua (semua tiket satu pendaftaran)
+router.post('/all/:eventId/:code', authenticateToken, requireOfficer, validators.ticketCode, handleValidationErrors,
+  (req, res) => bulkCheckin(req, res, 'check_in'));
+
+// POST /api/checkin/undo-all/:eventId/:code - Officer/Admin: Reset Semua
+router.post('/undo-all/:eventId/:code', authenticateToken, requireOfficer, validators.ticketCode, handleValidationErrors,
+  (req, res) => bulkCheckin(req, res, 'undo'));
 
 // GET /api/checkin/stats/:eventId - Officer: Get check-in stats
 // Statistik dihitung per TIKET (bukan per pendaftaran) supaya akurat saat satu

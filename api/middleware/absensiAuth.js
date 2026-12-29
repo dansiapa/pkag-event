@@ -105,7 +105,7 @@ function expiryFromNow() {
 }
 
 // Ambang tidak-aktif (menit) sebelum sesi absensi dianggap mati. Default 5 menit.
-function absensiIdleMinutes() {
+export function absensiIdleMinutes() {
   const n = parseInt(String(process.env.ABSENSI_SESSION_IDLE_MINUTES || process.env.SESSION_IDLE_MINUTES || '5'), 10);
   return Number.isFinite(n) && n > 0 ? n : 5;
 }

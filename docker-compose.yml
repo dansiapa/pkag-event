@@ -38,9 +38,17 @@ services:
       DATABASE_SSL: disable           # Postgres lokal tanpa SSL; RDS memakai "verify"
       JWT_SECRET: ${JWT_SECRET:-local-dev-jwt-secret-ganti-di-produksi}
       COOKIE_SECRET: ${COOKIE_SECRET:-local-dev-cookie-secret-ganti-di-produksi}
+      ABSENSI_JWT_SECRET: ${ABSENSI_JWT_SECRET:-}
       APP_URL: http://localhost:8080
       FRONTEND_URL: http://localhost:8080
       # Opsional — isi bila ingin menguji fitur terkait:
+      # Durasi sesi (kosong = bawaan: idle 5 menit, token 8h/12h, maks 7d)
+      SESSION_IDLE_MINUTES: ${SESSION_IDLE_MINUTES:-}
+      ABSENSI_SESSION_IDLE_MINUTES: ${ABSENSI_SESSION_IDLE_MINUTES:-}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-}
+      JWT_REFRESH_EXPIRES_IN: ${JWT_REFRESH_EXPIRES_IN:-}
+      ABSENSI_JWT_EXPIRES_IN: ${ABSENSI_JWT_EXPIRES_IN:-}
+      ABSENSI_JWT_REFRESH_EXPIRES_IN: ${ABSENSI_JWT_REFRESH_EXPIRES_IN:-}
       MFA_SECRET: ${MFA_SECRET:-}            # kosong = turunan JWT_SECRET (sama seperti sebelumnya)
       # Email: SMTP (mis. Mailpit/Gmail) atau Resend
       MAIL_DRIVER: ${MAIL_DRIVER:-}

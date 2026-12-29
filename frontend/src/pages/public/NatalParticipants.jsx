@@ -46,12 +46,14 @@ export function validateGroup(list, { anakLeft = null, adultLeft = null } = {}) 
   if (c('anak') > NATAL.maxAnak) return `Maksimal ${NATAL.maxAnak} anak per pendaftaran.`;
   if (c('pendamping') > NATAL.maxPendamping) return `Maksimal ${NATAL.maxPendamping} pendamping per pendaftaran.`;
   if (c('pendamping') && !c('anak')) return 'Pendamping hanya bisa didaftarkan jika ada anak yang ikut Natal Anak.';
-  if (anakLeft != null && c('anak') > anakLeft) {
-    return anakLeft > 0 ? `Kuota Natal Anak tersisa ${anakLeft} anak.` : 'Kuota Natal Anak sudah penuh.';
+  // Kuota Natal Anak dipakai anak + pendamping anak; Natal Umum dipakai dewasa.
+  const anakGroup = c('anak') + c('pendamping');
+  if (anakLeft != null && anakGroup > anakLeft) {
+    return anakLeft > 0 ? `Kuota Natal Anak (anak + pendamping) tersisa ${anakLeft} tempat.` : 'Kuota Natal Anak sudah penuh.';
   }
-  const adults = c('dewasa') + c('pendamping');
-  if (adultLeft != null && adults > adultLeft) {
-    return adultLeft > 0 ? `Tiket Natal Astra tersisa ${adultLeft} orang dewasa.` : 'Tiket Natal Astra sudah habis.';
+  const adults = c('dewasa');
+  if (adultLeft != null && adults > Math.max(adultLeft, 0)) {
+    return adultLeft > 0 ? `Tiket Natal Umum tersisa ${adultLeft} orang dewasa.` : 'Tiket Natal Umum sudah habis.';
   }
   for (let i = 0; i < list.length; i++) {
     if (Object.keys(validateParticipant(list[i], i)).length) {
@@ -141,10 +143,13 @@ export default function NatalParticipants({ value, onChange, registrantName, err
 
   // Alasan kategori tidak bisa dipilih untuk draft (kuota penuh).
   const others = value.filter((_, i) => i !== editing);
+  // Anak + pendamping berbagi kuota Natal Anak.
+  const anakQuotaFull = anakLeft != null && count('anak', others) + count('pendamping', others) >= anakLeft;
   const blocked = {
     anak: count('anak', others) >= NATAL.maxAnak ? `maks. ${NATAL.maxAnak} anak`
-      : anakLeft != null && count('anak', others) >= anakLeft ? 'kuota penuh' : '',
-    pendamping: count('pendamping', others) >= NATAL.maxPendamping ? `maks. ${NATAL.maxPendamping} pendamping` : '',
+      : anakQuotaFull ? 'kuota penuh' : '',
+    pendamping: count('pendamping', others) >= NATAL.maxPendamping ? `maks. ${NATAL.maxPendamping} pendamping`
+      : anakQuotaFull ? 'kuota Natal Anak penuh' : '',
   };
 
   const save = () => {

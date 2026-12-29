@@ -109,7 +109,10 @@ export default function Register() {
   const isInternalAstra = !!event?.internal_astra;
   const natalMode = isNatalEvent(event);
   // Sisa kuota Natal Anak (null = tidak diketahui).
-  const anakLeft = natalMode && event?.natal_anak_quota != null
+  // Anak + pendamping anak memakai kuota ini. null = tanpa batas (tidak diketahui
+  // atau admin mengizinkan melebihi kapasitas).
+  const overCapacity = Number(event?.allow_over_capacity) === 1;
+  const anakLeft = natalMode && !overCapacity && event?.natal_anak_quota != null
     ? Math.max(Number(event.natal_anak_quota) - Number(event.natal_anak_used || 0), 0)
     : null;
   // Prefix email hanya diwajibkan untuk "Karyawan Astra" (bukan pekerja gedung),
@@ -155,7 +158,7 @@ export default function Register() {
     if (natalMode) {
       if (editingParticipant) errs.participants = 'Klik "Simpan" pada data peserta yang sedang diisi terlebih dahulu.';
       else {
-        const g = validateGroup(participants, { anakLeft, adultLeft: event?.available_tickets ?? null });
+        const g = validateGroup(participants, { anakLeft, adultLeft: overCapacity ? null : (event?.available_tickets ?? null) });
         if (g) errs.participants = g;
       }
     } else if (form.ticket_count > maxPerPerson) errs.submit = `Maksimal ${maxPerPerson} tiket per orang`;

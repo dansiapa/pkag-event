@@ -48,6 +48,7 @@ import AbsensiUsers from './pages/absensi/Users';
 import AbsensiAttendanceForms from './pages/absensi/AttendanceForms';
 import AbsensiConsumption from './pages/absensi/Consumption';
 import AbsensiFormFill from './pages/absensi/FormFill';
+import { useIdleMs } from './utils/sessionConfig';
 
 // Guard modul absensi — terpisah dari auth aplikasi event
 function AbsensiProtected({ children, roles = ['admin', 'koordinator', 'anggota'] }) {
@@ -71,12 +72,13 @@ function AbsensiStaff({ children }) {
 }
 
 // Penjaga global modul absensi (di dalam Router):
-// - Auto-logout 5 menit tanpa aktivitas (mouse/keys/scroll/touch/click).
+// - Auto-logout tanpa aktivitas (durasi dari server, default 5 menit).
 // - Logout otomatis saat deploy baru (hash bundle di index.html berubah).
 // Menjaga SEMUA halaman /absensi/* termasuk yang tanpa sidebar
 // (Scan, Absensi Saya, isi Form). Area staff juga dijaga Layout.
 function AbsensiIdleGuard() {
   const navigate = useNavigate();
+  const idleMs = useIdleMs('absensi');
   const idleTimer = useRef(null);
   useEffect(() => {
     const { logout } = useAbsensiAuthStore.getState();
@@ -88,7 +90,7 @@ function AbsensiIdleGuard() {
     };
     const reset = () => {
       if (idleTimer.current) clearTimeout(idleTimer.current);
-      idleTimer.current = setTimeout(doIdleLogout, 5 * 60 * 1000);
+      idleTimer.current = setTimeout(doIdleLogout, idleMs);
     };
     const events = ['mousemove', 'mousedown', 'keydown', 'scroll', 'touchstart', 'click'];
     events.forEach((ev) => window.addEventListener(ev, reset, { passive: true }));
@@ -97,7 +99,7 @@ function AbsensiIdleGuard() {
       if (idleTimer.current) clearTimeout(idleTimer.current);
       events.forEach((ev) => window.removeEventListener(ev, reset));
     };
-  }, [navigate]);
+  }, [navigate, idleMs]);
 
   useEffect(() => {
     let stop = false;
