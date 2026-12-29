@@ -2,6 +2,7 @@
 #
 #   docker compose up --build
 #   buka http://localhost:8080   (admin: buat dengan perintah di deploy/aws/README.md)
+#   uji email & upload: docs/UJI-LOKAL-EMAIL-UPLOAD.md
 #
 # Data Postgres disimpan di volume `pgdata` (hapus: docker compose down -v).
 services:
@@ -59,7 +60,21 @@ services:
       CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME:-}
       CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY:-}
       CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET:-}
+      # File form & galeri: Apps Script + Google Drive
       APPS_SCRIPT_UPLOAD_URL: ${APPS_SCRIPT_UPLOAD_URL:-}
+      APPS_SCRIPT_SECRET: ${APPS_SCRIPT_SECRET:-}
+      GOOGLE_DRIVE_FOLDER_ID: ${GOOGLE_DRIVE_FOLDER_ID:-}
+
+  # Kotak masuk palsu untuk uji email (opsional) — tidak ada email yang benar-benar keluar.
+  #   docker compose --profile mail up --build
+  #   isi .env: SMTP_HOST=mailpit  SMTP_PORT=1025
+  #   buka http://localhost:8025 untuk melihat email yang "terkirim"
+  mailpit:
+    image: axllent/mailpit:latest
+    profiles: ["mail"]
+    ports:
+      - "8025:8025"   # web UI
+      - "1025:1025"   # SMTP
 
 volumes:
   pgdata:

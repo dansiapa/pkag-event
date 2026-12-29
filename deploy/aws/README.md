@@ -64,6 +64,9 @@ Buka http://localhost:8080 → login admin. Admin absensi: `adminabsensi` / `Abs
 
 Hapus semua data lokal: `docker compose down -v`.
 
+Uji email (SMTP / Mailpit), kirim ulang tiket, dan upload poster/file secara lokal:
+lihat [`docs/UJI-LOKAL-EMAIL-UPLOAD.md`](../../docs/UJI-LOKAL-EMAIL-UPLOAD.md).
+
 ---
 
 ## 4. Variabel lingkungan

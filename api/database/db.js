@@ -417,6 +417,22 @@ export async function initDatabase() {
     console.log('✅ Added registrations.division column');
   } catch (e) { /* sudah ada */ }
 
+  // ---- Status pengiriman email tiket (untuk kirim ulang dari admin) ----
+  // email_status: 'sent' | 'failed' | 'skipped' (mailer belum dikonfigurasi);
+  // NULL = pendaftaran lama sebelum status dicatat.
+  for (const [col, type] of [
+    ['email_status', 'TEXT'],
+    ['email_error', 'TEXT'],
+    ['email_attempts', 'INTEGER DEFAULT 0'],
+    ['email_sent_at', 'DATETIME'],
+    ['email_last_attempt_at', 'DATETIME'],
+  ]) {
+    try {
+      await client.execute(`ALTER TABLE registrations ADD COLUMN ${col} ${type}`);
+      console.log(`✅ Added registrations.${col} column`);
+    } catch (e) { /* sudah ada */ }
+  }
+
   // ---- Sesi: build_id untuk logout paksa saat redeploy ----
   try {
     await client.execute('ALTER TABLE user_sessions ADD COLUMN build_id TEXT');

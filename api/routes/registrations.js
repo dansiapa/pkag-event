@@ -5,7 +5,9 @@ import { handleValidationErrors, sanitizeAll } from '../middleware/validator.js'
 import { validators } from '../middleware/validators.js';
 import { registrationLimiter } from '../middleware/rateLimiter.js';
 import { generateTicketCode, generateQRDataURL, generateQRBuffer } from '../utils/qr.js';
-import { sendTicketEmail, buildTicketUrl, isMailerConfigured } from '../utils/mailer.js';
+import { buildTicketUrl, isMailerConfigured } from '../utils/mailer.js';
+import { sendRegistrationTicketEmail } from '../utils/ticketEmail.js';
+import { minutesSinceUtc } from '../database/driver.js';
 import { emailMatchesPrefix } from './emailPrefixes.js';
 import { toInt } from '../utils/coerce.js';
 import { isNatalRegistration, normalizeParticipants, CATEGORY_LABEL, NATAL, isAnak } from '../utils/natal.js';
@@ -263,19 +265,9 @@ router.post('/',
         name: p.name, category: p.category, category_label: CATEGORY_LABEL[p.category],
       })) || null;
 
-      // Kirim email e-tiket (kegagalan email tidak membatalkan pendaftaran)
-      const emailResult = await sendTicketEmail({
-        to: email.toLowerCase(),
-        fullName: full_name,
-        eventName: event.name_id || event.name_en,
-        eventDate: event.event_date,
-        location: event.location,
-        tickets: natalMode
-          ? [{ code: ticketCode, no: 1 }]
-          : ticketCodes.map((code, i) => ({ code, no: i + 1 })),
-        ticketCount: ticketQty,
-        participants: participantList,
-      });
+      // Kirim email e-tiket (kegagalan email tidak membatalkan pendaftaran).
+      // Hasilnya dicatat di registrations.email_* agar admin bisa kirim ulang.
+      const emailResult = await sendRegistrationTicketEmail(registrationId);
       
       res.status(201).json({
         success: true,
@@ -408,6 +400,54 @@ router.get('/event/:eventId', authenticateToken, requireOfficer, async (req, res
   }
 });
 
+const EMAIL_STATUS_LABEL = { sent: 'Terkirim', failed: 'Gagal', skipped: 'Tidak dikirim' };
+
+// POST /api/registrations/admin/:id/resend-email - Admin: kirim ulang email e-tiket.
+// Jeda minimal antar percobaan per pendaftaran supaya tombol tidak dipakai spam.
+const RESEND_COOLDOWN_SECONDS = 30;
+router.post('/admin/:id/resend-email', authenticateToken, requireAdmin, validators.idParam, handleValidationErrors,
+  async (req, res) => {
+    try {
+      const { id } = req.params;
+      const reg = await db.prepare(
+        'SELECT id, email, status, email_last_attempt_at FROM registrations WHERE id = ?'
+      ).get(id);
+      if (!reg) return res.status(404).json({ success: false, message: 'Pendaftaran tidak ditemukan' });
+      if (reg.status === 'cancelled') {
+        return res.status(400).json({ success: false, message: 'Pendaftaran sudah dibatalkan' });
+      }
+      if (!reg.email) return res.status(400).json({ success: false, message: 'Pendaftar tidak punya alamat email' });
+      if (!isMailerConfigured()) {
+        return res.status(503).json({ success: false, message: 'Email belum dikonfigurasi di server (SMTP / Resend)' });
+      }
+
+      const lastMin = minutesSinceUtc(reg.email_last_attempt_at);
+      if (typeof lastMin === 'number' && lastMin * 60 < RESEND_COOLDOWN_SECONDS) {
+        const wait = Math.max(1, Math.ceil(RESEND_COOLDOWN_SECONDS - lastMin * 60));
+        return res.status(429).json({ success: false, message: `Tunggu ${wait} detik sebelum mengirim ulang` });
+      }
+
+      const result = await sendRegistrationTicketEmail(reg.id);
+      const updated = await db.prepare(`
+        SELECT email_status, email_error, email_attempts, email_sent_at, email_last_attempt_at
+        FROM registrations WHERE id = ?
+      `).get(reg.id);
+
+      if (!result.sent) {
+        return res.status(502).json({
+          success: false,
+          message: `Email gagal dikirim: ${result.error || 'tidak diketahui'}`,
+          data: updated,
+        });
+      }
+      res.json({ success: true, message: `Email tiket terkirim ke ${reg.email}`, data: updated });
+    } catch (err) {
+      console.error('Resend ticket email error:', err);
+      res.status(500).json({ success: false, message: 'Server error' });
+    }
+  }
+);
+
 // GET /api/registrations/admin/all - Admin: Get all registrations with event info
 router.get('/admin/all', authenticateToken, requireAdmin, async (req, res) => {
   try {
@@ -459,7 +499,7 @@ router.get('/admin/export/:eventId', authenticateToken, requireAdmin, async (req
     
     const registrations = await db.prepare(`
       SELECT id, ticket_code, full_name, email, phone, organization, division, attendee_type, ticket_count,
-             status, check_in_status, created_at
+             status, check_in_status, created_at, email_status
       FROM registrations 
       WHERE event_id = ? 
       ORDER BY created_at ASC
@@ -479,7 +519,7 @@ router.get('/admin/export/:eventId', authenticateToken, requireAdmin, async (req
     
     // Generate CSV - satu baris per TIKET (bukan per pendaftaran) supaya
     // rekap kehadiran per orang bisa dilakukan langsung di Excel.
-    const headers = ['Kode Tiket', 'No Tiket', 'Nama Pendaftar', 'Email', 'No HP', 'Organisasi', 'Divisi', 'Tipe Peserta',
+    const headers = ['Kode Tiket', 'No Tiket', 'Nama Pendaftar', 'Email', 'Status Email', 'No HP', 'Organisasi', 'Divisi', 'Tipe Peserta',
       'Nama Peserta', 'Kategori', 'Hubungan', 'Umur', 'JK', 'Nama Panggilan', 'Alergi',
       'Status', 'Check-in', 'Waktu Check-in', 'Tanggal Daftar'];
     const parseDetails = (s) => { try { return JSON.parse(s || '{}') || {}; } catch { return {}; } };
@@ -499,6 +539,7 @@ router.get('/admin/export/:eventId', authenticateToken, requireAdmin, async (req
         `${t.ticket_no || 1}/${r.ticket_count || 1}`,
         r.full_name,
         r.email,
+        EMAIL_STATUS_LABEL[r.email_status] || '-',
         r.phone || '-',
         r.organization || '-',
         r.division || '-',

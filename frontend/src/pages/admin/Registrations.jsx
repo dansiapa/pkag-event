@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { DownloadIcon, SearchIcon, UsersIcon, TicketIcon, CheckCircleIcon, RefreshIcon, QrCodeIcon } from '../../components/icons';
+import { DownloadIcon, SearchIcon, UsersIcon, TicketIcon, CheckCircleIcon, RefreshIcon, QrCodeIcon, MailIcon } from '../../components/icons';
 import { Card, Button, Loading, toast } from '../../components/ui';
 import api from '../../utils/api';
 
@@ -8,6 +8,22 @@ import api from '../../utils/api';
 const getTickets = (r) => r.tickets?.length
   ? r.tickets
   : [{ ticket_code: r.ticket_code, ticket_no: 1, check_in_status: r.check_in_status }];
+
+// Label status pengiriman email tiket (registrations.email_status).
+// NULL = pendaftaran lama, sebelum status email dicatat.
+const EMAIL_STATUS = {
+  sent: { label: 'Terkirim', cls: 'bg-green-100 text-green-700' },
+  failed: { label: 'Gagal', cls: 'bg-red-100 text-red-700' },
+  skipped: { label: 'Tidak dikirim', cls: 'bg-amber-100 text-amber-700' },
+};
+
+// created_at / email_*_at disimpan UTC 'YYYY-MM-DD HH:MM:SS' -> tampilkan WIB
+const formatWib = (v) => {
+  if (!v) return '';
+  const d = new Date(String(v).replace(' ', 'T') + (/[zZ]|[+-]\d\d:?\d\d$/.test(v) ? '' : 'Z'));
+  if (Number.isNaN(d.getTime())) return String(v);
+  return d.toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+};
 
 export default function AdminRegistrations() {
   const [events, setEvents] = useState([]);
@@ -19,6 +35,7 @@ export default function AdminRegistrations() {
   const [manualReg, setManualReg] = useState('');   // id pendaftar terpilih
   const [manualTicket, setManualTicket] = useState(''); // ticket_code terpilih / diketik
   const [processing, setProcessing] = useState(null); // ticket_code yang sedang diproses
+  const [resending, setResending] = useState(null); // id pendaftaran yang sedang dikirim ulang emailnya
 
   useEffect(() => {
     api.get('/events/admin/all').then(res => setEvents(res.data.data || []))
@@ -73,6 +90,22 @@ export default function AdminRegistrations() {
     } catch (err) {
       toast.error(err.response?.data?.message || 'Gagal membatalkan');
     } finally { setProcessing(null); }
+  };
+
+  // Kirim ulang email e-tiket ke pendaftar
+  const handleResendEmail = async (r) => {
+    if (!window.confirm(`Kirim ulang email tiket ke ${r.email}?`)) return;
+    setResending(r.id);
+    try {
+      const res = await api.post(`/registrations/admin/${r.id}/resend-email`);
+      toast.success(res.data?.message || 'Email terkirim');
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Gagal mengirim ulang email');
+    } finally {
+      // Status (Terkirim / Gagal + alasan) selalu dimuat ulang dari server
+      refreshRegistrations();
+      setResending(null);
+    }
   };
 
   const handleExport = () => {
@@ -243,7 +276,40 @@ export default function AdminRegistrations() {
                   )}
                 </td>
                 <td className="px-4 py-3">{r.phone}</td>
-                <td className="px-4 py-3">{r.email}</td>
+                <td className="px-4 py-3">
+                  <p className="break-all">{r.email}</p>
+                  <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                    {(() => {
+                      const st = EMAIL_STATUS[r.email_status];
+                      const when = r.email_status === 'sent' ? r.email_sent_at : r.email_last_attempt_at;
+                      const title = [
+                        r.email_error && `Alasan: ${r.email_error}`,
+                        when && `Terakhir: ${formatWib(when)} WIB`,
+                        r.email_attempts > 1 && `Percobaan: ${r.email_attempts}x`,
+                      ].filter(Boolean).join('\n') || 'Status email belum tercatat (pendaftaran lama)';
+                      return (
+                        <span title={title}
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-semibold whitespace-nowrap cursor-help ${st ? st.cls : 'bg-gray-100 text-gray-500'}`}>
+                          {st ? st.label : 'Belum tercatat'}
+                          {r.email_attempts > 1 ? ` · ${r.email_attempts}x` : ''}
+                        </span>
+                      );
+                    })()}
+                    <button
+                      type="button"
+                      onClick={() => handleResendEmail(r)}
+                      disabled={resending === r.id || r.status === 'cancelled'}
+                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-medium text-[#002B5C] border-[#002B5C]/30 hover:bg-[#002B5C]/5 disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
+                      title="Kirim ulang email e-tiket"
+                    >
+                      <MailIcon className="w-3 h-3" />
+                      {resending === r.id ? 'Mengirim...' : 'Kirim Ulang'}
+                    </button>
+                  </div>
+                  {r.email_status === 'failed' && r.email_error && (
+                    <p className="mt-1 text-[10px] text-red-600 max-w-[220px] truncate" title={r.email_error}>{r.email_error}</p>
+                  )}
+                </td>
                 <td className="px-4 py-3 text-center">{r.ticket_count || 1}</td>
                 <td className="px-4 py-3">
                   {(() => {
