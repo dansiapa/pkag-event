@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
+import { scrollToFirstError } from '../../utils/scrollToError';
 import { PlusIcon, EditIcon, TrashIcon, CheckIcon, UserIcon } from '../../components/icons';
 import { Input, Select } from '../../components/ui';
 
@@ -32,7 +33,7 @@ export function validateParticipant(p, index) {
   if (p.category === 'anak') {
     const age = Number(p.age);
     if (p.age === '' || p.age == null || !Number.isInteger(age)) e.age = 'Umur wajib diisi (angka)';
-    else if (age >= NATAL.batasUmurAnak) e.age = `Natal Anak khusus di bawah ${NATAL.batasUmurAnak} tahun. Daftarkan sebagai Dewasa.`;
+    else if (age < 0 || age > NATAL.batasUmurAnak) e.age = `Natal Anak khusus usia maksimal ${NATAL.batasUmurAnak} tahun. Daftarkan sebagai Dewasa.`;
     if (!p.gender) e.gender = 'Pilih jenis kelamin';
     if (!String(p.nickname || '').trim()) e.nickname = 'Nama panggilan wajib diisi';
   }
@@ -101,7 +102,7 @@ function loadEditor(draftKey, valueLength) {
   }
 }
 
-export default function NatalParticipants({ value, onChange, registrantName, error, onEditingChange, anakLeft = null, draftKey = null }) {
+export default function NatalParticipants({ value, onChange, registrantName, error, onEditingChange, anakLeft = null, draftKey = null, checkSignal = 0 }) {
   const max = NATAL.maxPeserta;
   const [restored] = useState(() => loadEditor(draftKey, value.length));
   const [editing, setEditing] = useState(restored?.editing ?? null); // index yang sedang diubah (value.length = peserta baru)
@@ -152,11 +153,27 @@ export default function NatalParticipants({ value, onChange, registrantName, err
       : anakQuotaFull ? 'kuota Natal Anak penuh' : '',
   };
 
-  const save = () => {
+  const checkDraft = () => {
     const errs = validateParticipant(draft, editing);
     if (draft.category && blocked[draft.category]) errs.category = `Tidak bisa memilih ${CATEGORY[draft.category].label} (${blocked[draft.category]})`;
     setDraftErrs(errs);
-    if (Object.keys(errs).length) return;
+    return errs;
+  };
+
+  // Lompat ke field pertama yang error di kartu setelah error dirender.
+  const cardRef = useRef(null);
+  const [errTick, setErrTick] = useState(0);
+  useEffect(() => { if (errTick) scrollToFirstError(cardRef.current); }, [errTick]);
+
+  // Parent menekan "Daftar" saat kartu masih terbuka -> tampilkan error kartu.
+  useEffect(() => {
+    if (checkSignal && editing !== null) checkDraft();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [checkSignal]);
+
+  const save = () => {
+    const errs = checkDraft();
+    if (Object.keys(errs).length) { setErrTick((n) => n + 1); return; }
     const clean = { ...draft, name: draft.name.trim() };
     // Bersihkan field yang hanya berlaku untuk Natal Anak.
     if (clean.category !== 'anak') Object.assign(clean, { age: '', gender: '', nickname: '', allergies: '' });
@@ -184,7 +201,8 @@ export default function NatalParticipants({ value, onChange, registrantName, err
   };
 
   const editorCard = (title) => (
-    <div className="rounded-xl border-2 border-[#002B5C]/30 bg-white p-4 space-y-4">
+    <div ref={cardRef} data-error={error ? 'true' : undefined}
+      className={`rounded-xl border-2 bg-white p-4 space-y-4 scroll-mt-4 ${error ? 'border-red-300' : 'border-[#002B5C]/30'}`}>
       <div className="flex items-center gap-3">
         <Avatar category={draft.category} />
         <p className="text-sm font-semibold text-slate-900">{title}</p>
@@ -214,7 +232,7 @@ export default function NatalParticipants({ value, onChange, registrantName, err
           </option>
         </Select>
         {draft.category === 'anak' && (
-          <p className="mt-1.5 text-xs text-slate-500">Khusus anak di bawah {NATAL.batasUmurAnak} tahun.</p>
+          <p className="mt-1.5 text-xs text-slate-500">Khusus anak usia maksimal {NATAL.batasUmurAnak} tahun.</p>
         )}
         {draft.category === 'pendamping' && (
           <p className="mt-1.5 text-xs text-slate-500">Orang dewasa yang mendampingi anak di Natal Anak.</p>
@@ -371,7 +389,7 @@ export default function NatalParticipants({ value, onChange, registrantName, err
         )}
       </div>
 
-      {error && <p className="mt-2 text-sm text-red-600">{error}</p>}
+      {error && <p data-error={editing === null ? 'true' : undefined} className="mt-2 text-sm text-red-600">{error}</p>}
     </div>
   );
 }

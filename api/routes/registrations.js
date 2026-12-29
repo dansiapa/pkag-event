@@ -46,7 +46,7 @@ router.post('/',
       const event = await db.prepare(`
         SELECT * FROM events WHERE id = ? AND is_active = 1
       `).get(event_id);
-      
+
       if (!event) {
         return res.status(404).json({ success: false, message: 'Event tidak ditemukan atau sudah ditutup' });
       }

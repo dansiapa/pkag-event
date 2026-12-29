@@ -25,6 +25,26 @@ const isNatalAstra = (concept) => (concept || '').trim().toLowerCase() === 'nata
 // Kunci acak untuk link registrasi khusus (tanpa batasan prefix email).
 const newSpecialKey = () => crypto.randomBytes(12).toString('base64url');
 
+/**
+ * Periode registrasi (opsional). Frontend mengirim waktu ISO (UTC) dari input
+ * datetime-local; kosong = tanpa batas. Disimpan sebagai ISO UTC agar
+ * perbandingan dengan waktu server tidak terpengaruh zona waktu.
+ */
+function parseRegistrationWindow(start, end) {
+  const norm = (v) => {
+    if (v === undefined) return undefined;
+    const s = typeof v === 'string' ? v.trim() : '';
+    if (!s || s === 'null') return null;
+    const t = Date.parse(s);
+    return Number.isNaN(t) ? 'invalid' : new Date(t).toISOString();
+  };
+  const s = norm(start), e = norm(end);
+  if (s === 'invalid') return { error: 'Waktu mulai registrasi tidak valid' };
+  if (e === 'invalid') return { error: 'Waktu tutup registrasi tidak valid' };
+  if (s && e && s >= e) return { error: 'Waktu tutup registrasi harus setelah waktu mulai' };
+  return { start: s, end: e };
+}
+
 // POST /api/events - Admin: Create event
 router.post('/',
   authenticateToken, requireAdmin, uploadLimiter,
@@ -35,11 +55,14 @@ router.post('/',
       const { name_id, name_en, description_id, description_en,
         event_date, event_end_date, location, location_url, total_tickets,
         restrict_email, max_ticket_per_person, internal_astra, consumption_enabled,
-        event_concept, natal_anak_enabled, natal_anak_quota } = req.body;
-      
+        event_concept, natal_anak_enabled, natal_anak_quota,
+        registration_start, registration_end } = req.body;
+
       if (!name_id || !name_en || !event_date) {
         return res.status(400).json({ success: false, message: 'Name and date required' });
       }
+      const regWindow = parseRegistrationWindow(registration_start, registration_end);
+      if (regWindow.error) return res.status(400).json({ success: false, message: regWindow.error });
       
       let slug = generateSlug(name_en);
       const existing = await db.prepare('SELECT id FROM events WHERE slug = ?').get(slug);
@@ -75,12 +98,14 @@ router.post('/',
         INSERT INTO events (slug, name_id, name_en, description_id, description_en,
           event_date, event_end_date, location, location_url, poster_path,
           total_tickets, available_tickets, restrict_email, max_ticket_per_person, internal_astra,
-          consumption_enabled, event_concept, natal_anak_enabled, natal_anak_quota, special_link_key, created_by)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          consumption_enabled, event_concept, natal_anak_enabled, natal_anak_quota, special_link_key,
+          registration_start, registration_end, created_by)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(slug, name_id, name_en, description_id || null, description_en || null,
         event_date, event_end_date || null, location || null, location_url || null,
         posterPath, tickets, tickets, restrictEmail, maxPerPerson, internalAstra,
-        consumptionEnabled, concept, natalAnak, anakQuota, newSpecialKey(), req.user.id);
+        consumptionEnabled, concept, natalAnak, anakQuota, newSpecialKey(),
+        regWindow.start ?? null, regWindow.end ?? null, req.user.id);
       
       res.status(201).json({ success: true, message: 'Event created', data: { id: result.lastInsertRowid, slug } });
     } catch (err) {
@@ -143,6 +168,15 @@ router.put('/:id',
       if (req.body.natal_anak_quota !== undefined) {
         setClause.push('natal_anak_quota = ?');
         values.push(toInt(req.body.natal_anak_quota, { min: 0, max: 100000, fallback: 0 }));
+      }
+      if (req.body.registration_start !== undefined || req.body.registration_end !== undefined) {
+        const w = parseRegistrationWindow(
+          req.body.registration_start !== undefined ? req.body.registration_start : (existing.registration_start || ''),
+          req.body.registration_end !== undefined ? req.body.registration_end : (existing.registration_end || ''),
+        );
+        if (w.error) return res.status(400).json({ success: false, message: w.error });
+        setClause.push('registration_start = ?', 'registration_end = ?');
+        values.push(w.start ?? null, w.end ?? null);
       }
       if (req.body.max_ticket_per_person !== undefined) {
         setClause.push('max_ticket_per_person = ?');

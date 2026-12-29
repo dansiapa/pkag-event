@@ -1,4 +1,6 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
+import { scrollToFirstError } from '../../utils/scrollToError';
+import { registrationWindow, formatWib } from '../../utils/registrationWindow';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeftIcon, CheckIcon, CalendarIcon, MapPinIcon, MinusIcon, PlusIcon, CopyIcon, DownloadIcon, MailIcon, AlertCircleIcon } from '../../components/icons';
 import { useLanguageStore } from '../../hooks/useLanguage';
@@ -72,6 +74,11 @@ export default function Register() {
   const [draftRestored, setDraftRestored] = useState(!!savedDraft);
   // Dinaikkan saat "Kosongkan form" supaya kartu peserta ikut di-reset.
   const [resetCount, setResetCount] = useState(0);
+  // Gagal validasi -> scroll & fokus ke isian pertama yang salah.
+  const formRef = useRef(null);
+  const [errorTick, setErrorTick] = useState(0);
+  const [participantCheck, setParticipantCheck] = useState(0);
+  useEffect(() => { if (errorTick) scrollToFirstError(formRef.current); }, [errorTick]);
 
   // Simpan isian setiap kali berubah (selama belum berhasil daftar).
   useEffect(() => {
@@ -112,6 +119,7 @@ export default function Register() {
   const maxPerPerson = Math.min(Math.max(event?.max_ticket_per_person || 2, 1), 50);
   const isInternalAstra = !!event?.internal_astra;
   const natalMode = isNatalEvent(event);
+  const regWindow = registrationWindow(event);
   // Sisa kuota Natal Anak (null = tidak diketahui).
   // Anak + pendamping anak memakai kuota ini. null = tanpa batas (tidak diketahui
   // atau admin mengizinkan melebihi kapasitas).
@@ -168,7 +176,12 @@ export default function Register() {
     } else if (form.ticket_count > maxPerPerson) errs.submit = `Maksimal ${maxPerPerson} tiket per orang`;
     if (!allConsentsChecked(booking, consents)) errs.consent = 'Centang semua persetujuan terlebih dahulu';
     setErrors(errs);
-    return Object.keys(errs).length === 0;
+    const ok = Object.keys(errs).length === 0;
+    if (!ok) {
+      setErrorTick((n) => n + 1);
+      if (natalMode && editingParticipant) setParticipantCheck((n) => n + 1);
+    }
+    return ok;
   };
 
   const handleSubmit = async (e) => {
@@ -197,6 +210,7 @@ export default function Register() {
       else if (field === 'participants') setErrors({ participants: msg });
       else if (msg.includes('HP') || msg.includes('phone')) setErrors({ phone: msg });
       else setErrors({ submit: msg });
+      setErrorTick((n) => n + 1);
     } finally {
       setSubmitting(false);
     }
@@ -359,6 +373,22 @@ export default function Register() {
             Kembali
           </button>
           <div>
+            {/* Di luar periode registrasi: tampilkan info, bukan form */}
+            {regWindow.state !== 'open' ? (
+              <div className="p-4 rounded-xl border border-amber-200 bg-amber-50 text-amber-900 flex items-start gap-3">
+                <AlertCircleIcon className="w-5 h-5 shrink-0 mt-0.5 text-amber-600" />
+                <div className="text-sm">
+                  <p className="font-semibold">
+                    {regWindow.state === 'not_yet' ? 'Registrasi belum dibuka' : 'Registrasi sudah ditutup'}
+                  </p>
+                  <p className="mt-1">
+                    {regWindow.state === 'not_yet'
+                      ? `Pendaftaran dibuka mulai ${formatWib(regWindow.start)}.`
+                      : `Pendaftaran ditutup sejak ${formatWib(regWindow.end)}.`}
+                  </p>
+                </div>
+              </div>
+            ) : (
             <div>
               <div className="mb-4 p-3 bg-slate-50 border border-slate-200 rounded-lg flex items-start gap-2">
                 <AlertCircleIcon className="w-4 h-4 text-slate-400 flex-shrink-0 mt-0.5" />
@@ -366,7 +396,7 @@ export default function Register() {
                   Satu email dan satu nomor HP hanya dapat mendaftar <strong>satu kali</strong> untuk event ini.
                 </p>
               </div>
-              <form onSubmit={handleSubmit} className="space-y-4">
+              <form ref={formRef} onSubmit={handleSubmit} noValidate className="space-y-4">
                 {draftRestored && (
                   <div className="flex items-start justify-between gap-3 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-800">
                     <span>Isian sebelumnya dipulihkan. Isian form tersimpan otomatis di perangkat ini sampai pendaftaran selesai.</span>
@@ -395,7 +425,7 @@ export default function Register() {
 
                 {/* Pilihan tipe peserta — hanya untuk Event Internal Astra */}
                 {isInternalAstra && (
-                  <div>
+                  <div data-error={errors.attendee_type ? 'true' : undefined}>
                     <label className="block text-sm font-medium text-slate-700 mb-2">
                       Tipe Peserta <span className="text-red-500">*</span>
                     </label>
@@ -498,6 +528,7 @@ export default function Register() {
                       registrantName={form.full_name}
                       error={errors.participants}
                       anakLeft={anakLeft}
+                      checkSignal={participantCheck}
                       onEditingChange={setEditingParticipant}
                     />
                   </div>
@@ -538,7 +569,7 @@ export default function Register() {
                 )}
 
                 {errors.submit && (
-                  <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-red-600 text-sm">
+                  <div data-error="true" className="p-3 bg-red-50 border border-red-200 rounded-lg text-red-600 text-sm">
                     {errors.submit}
                   </div>
                 )}
@@ -551,6 +582,7 @@ export default function Register() {
                 </SiteSubmit>
               </form>
             </div>
+            )}
           </div>
         </div>
       </BookingLayout>

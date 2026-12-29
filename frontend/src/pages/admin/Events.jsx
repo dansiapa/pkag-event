@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useOutletContext } from 'react-router-dom';
-import { PlusIcon, EditIcon, TrashIcon, UsersIcon, ToggleLeftIcon, ToggleRightIcon, UploadIcon, XIcon, MailIcon, TicketIcon } from '../../components/icons';
+import { PlusIcon, EditIcon, TrashIcon, UsersIcon, ToggleLeftIcon, ToggleRightIcon, UploadIcon, XIcon, MailIcon, TicketIcon, ClockIcon } from '../../components/icons';
 import { Card, Button, Modal, Input, Loading, toast } from '../../components/ui';
 import api from '../../utils/api';
 import { compressImage, renameForType } from '../../utils/imageCompressor';
@@ -9,7 +9,27 @@ import { compressImage, renameForType } from '../../utils/imageCompressor';
 const MAX_UPLOAD_MB = 4;
 const MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024;
 
-const defaultForm = { name_id: '', name_en: '', description_id: '', description_en: '', event_date: '', location: '', total_tickets: 100, restrict_email: false, max_ticket_per_person: 2, internal_astra: false, consumption_enabled: false, event_concept: '', natal_anak_enabled: false, natal_anak_quota: 50 };
+const defaultForm = { name_id: '', name_en: '', description_id: '', description_en: '', event_date: '', location: '', total_tickets: 100, restrict_email: false, max_ticket_per_person: 2, internal_astra: false, consumption_enabled: false, event_concept: '', natal_anak_enabled: false, natal_anak_quota: 50, registration_start: '', registration_end: '' };
+
+// Periode registrasi: input datetime-local (waktu lokal perangkat admin) <-> ISO UTC di server.
+const pad2 = (n) => String(n).padStart(2, '0');
+const isoToLocalInput = (iso) => {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+};
+const localInputToIso = (v) => (v ? new Date(v).toISOString() : '');
+
+/** Status periode registrasi untuk badge di daftar event. */
+function registrationWindowStatus(ev) {
+  const now = Date.now();
+  if (ev.registration_start && now < Date.parse(ev.registration_start)) return { label: 'Registrasi belum dibuka', cls: 'bg-slate-100 text-slate-700' };
+  if (ev.registration_end && now > Date.parse(ev.registration_end)) return { label: 'Registrasi ditutup', cls: 'bg-gray-200 text-gray-700' };
+  if (ev.registration_start || ev.registration_end) return { label: 'Registrasi dibuka', cls: 'bg-blue-100 text-blue-800' };
+  return null;
+}
+const fmtDateTime = (iso) => new Date(iso).toLocaleString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 
 // Saran konsep event (sementara hardcode).
 const CONCEPT_SUGGESTIONS = ['Natal Astra'];
@@ -93,24 +113,33 @@ export default function AdminEvents() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (form.registration_start && form.registration_end && form.registration_end <= form.registration_start) {
+      toast.error('Waktu tutup registrasi harus setelah waktu mulai');
+      return;
+    }
+    const payload = {
+      ...form,
+      registration_start: localInputToIso(form.registration_start),
+      registration_end: localInputToIso(form.registration_end),
+    };
     setSaving(true);
     try {
       if (editing) {
         if (posterFile) {
           // Kirim sebagai multipart agar poster bisa diganti
           const formData = new FormData();
-          Object.keys(form).forEach(key => {
-            if (form[key] !== undefined && form[key] !== null) formData.append(key, form[key]);
+          Object.keys(payload).forEach(key => {
+            if (payload[key] !== undefined && payload[key] !== null) formData.append(key, payload[key]);
           });
           formData.append('poster', posterFile);
           await api.put(`/events/${editing.id}`, formData, { headers: { 'Content-Type': 'multipart/form-data' } });
         } else {
-          await api.put(`/events/${editing.id}`, form);
+          await api.put(`/events/${editing.id}`, payload);
         }
         toast.success('Event diperbarui');
       } else {
         const formData = new FormData();
-        Object.keys(form).forEach(key => formData.append(key, form[key]));
+        Object.keys(payload).forEach(key => formData.append(key, payload[key]));
         if (posterFile) formData.append('poster', posterFile);
         await api.post('/events', formData, { headers: { 'Content-Type': 'multipart/form-data' } });
         toast.success('Event dibuat');
@@ -192,7 +221,9 @@ export default function AdminEvents() {
         ? true : !!Number(event.consumption_enabled),
       event_concept: event.event_concept || '',
       natal_anak_enabled: !!Number(event.natal_anak_enabled),
-      natal_anak_quota: event.natal_anak_quota ?? 0
+      natal_anak_quota: event.natal_anak_quota ?? 0,
+      registration_start: isoToLocalInput(event.registration_start),
+      registration_end: isoToLocalInput(event.registration_end)
     });
     clearPoster();
     setShowModal(true);
@@ -263,6 +294,13 @@ export default function AdminEvents() {
                       {Number(event.natal_anak_enabled) === 1 && ` · Natal Anak ${event.natal_anak_used || 0}/${event.natal_anak_quota || 0}`}
                     </span>
                   )}
+                  {(() => {
+                    const st = registrationWindowStatus(event);
+                    if (!st) return null;
+                    const title = [event.registration_start && `Dibuka ${fmtDateTime(event.registration_start)}`,
+                      event.registration_end && `Ditutup ${fmtDateTime(event.registration_end)}`].filter(Boolean).join(' · ');
+                    return <span className={`px-2 py-0.5 text-xs rounded-full ${st.cls}`} title={title}>{st.label}</span>;
+                  })()}
                   {Number(event.consumption_enabled) === 1 && (
                     <span
                       className="px-2 py-0.5 text-xs bg-green-100 text-green-800 rounded-full"
@@ -379,6 +417,25 @@ export default function AdminEvents() {
           <div className="grid grid-cols-2 gap-4">
             <Input label="Tanggal" type="datetime-local" value={form.event_date} onChange={e => setForm({ ...form, event_date: e.target.value })} required />
             <Input label="Lokasi" value={form.location} onChange={e => setForm({ ...form, location: e.target.value })} />
+          </div>
+
+          {/* Periode registrasi — di luar rentang ini pendaftaran ditolak */}
+          <div className="p-3 rounded-lg border border-dashed border-gray-300 bg-gray-50">
+            <p className="flex items-center gap-1.5 text-sm font-medium text-gray-700">
+              <ClockIcon className="w-4 h-4 text-gray-500" />Periode Registrasi
+            </p>
+            <p className="text-xs text-gray-500 mt-0.5 mb-3">
+              Pendaftaran hanya bisa dilakukan di antara waktu ini (juga lewat link khusus). Kosongkan untuk tanpa batas.
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Input label="Dibuka mulai" type="datetime-local" value={form.registration_start}
+                onChange={e => setForm({ ...form, registration_start: e.target.value })} />
+              <Input label="Ditutup pada" type="datetime-local" value={form.registration_end}
+                min={form.registration_start || undefined}
+                onChange={e => setForm({ ...form, registration_end: e.target.value })}
+                error={form.registration_start && form.registration_end && form.registration_end <= form.registration_start
+                  ? 'Harus setelah waktu mulai' : undefined} />
+            </div>
           </div>
 
           <Input label="Total Tiket" type="number" value={form.total_tickets} onChange={e => setForm({ ...form, total_tickets: e.target.value })} />

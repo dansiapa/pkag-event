@@ -43,7 +43,7 @@ const upload = multer({
   limits: {
     fileSize: config.maxFileSize,
     files: 1, // Only 1 file at a time
-    fields: 15, // Max non-file fields (form event kirim 13 field; naikkan jika menambah field)
+    fields: 20, // Max non-file fields (form event kirim 16 field; naikkan jika menambah field)
     fieldSize: 1024 * 100, // 100KB max field size
     // Anti-DoS (CVE-2026-5079 / CVE-2026-82333): form upload hanya memakai nama
     // field datar, jadi tolak nama ber-bracket yang dalam / indeks array besar.
