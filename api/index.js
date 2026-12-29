@@ -48,12 +48,6 @@ const app = express();
 // client bisa memalsukan X-Forwarded-For dan melewati rate limit dengan IP palsu.
 app.set('trust proxy', 1);
 
-// Batas idle sesi (menit) untuk timer auto-logout di browser — mengikuti env
-// SESSION_IDLE_MINUTES / ABSENSI_SESSION_IDLE_MINUTES (publik, tanpa data rahasia).
-app.get('/api/session-config', (req, res) => {
-  res.set('Cache-Control', 'no-store');
-  res.json({ success: true, data: { idle_minutes: idleMinutes(), absensi_idle_minutes: absensiIdleMinutes() } });
-});
 
 // Health check - before everything
 app.get('/health', (req, res) => {
@@ -79,6 +73,13 @@ app.use(cors({
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization']
 }));
+
+// Batas idle sesi (menit) untuk timer auto-logout di browser — mengikuti env
+// SESSION_IDLE_MINUTES / ABSENSI_SESSION_IDLE_MINUTES (publik, tanpa data rahasia).
+app.get('/api/session-config', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json({ success: true, data: { idle_minutes: idleMinutes(), absensi_idle_minutes: absensiIdleMinutes() } });
+});
 
 // Body parsing
 app.use(express.json({ limit: '1mb' }));
