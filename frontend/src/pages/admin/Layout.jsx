@@ -18,7 +18,7 @@ const allMenuItems = [
   { path: '/admin/forms', icon: FileTextIcon, label: 'Forms', roles: ['admin', 'officer'] },
   { path: '/admin/gallery', icon: ImageIcon, label: 'Galeri', roles: ['admin', 'officer'] },
   { path: '/admin/users', icon: UsersIcon, label: 'Pengguna', roles: ['admin'] },
-  { path: '/admin/theme', icon: PaletteIcon, label: 'Tema', roles: ['admin'] },
+  { path: '/admin/site', icon: PaletteIcon, label: 'Tampilan Website', roles: ['admin'] },
   { path: '/admin/settings', icon: SettingsIcon, label: 'Pengaturan', roles: ['admin'] },
 ];
 

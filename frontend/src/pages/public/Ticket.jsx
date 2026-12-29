@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { useParams } from 'react-router-dom';
 import { CheckCircleIcon, ClockIcon, CopyIcon, DownloadIcon } from '../../components/icons';
 import { useLanguageStore } from '../../hooks/useLanguage';
-import { Navbar } from '../../components/Navbar';
+import SiteShell from '../../site/SiteShell';
 import { Button, Loading, toast } from '../../components/ui';
 import api from '../../utils/api';
 
@@ -66,9 +66,8 @@ export default function Ticket() {
   const CATEGORY_LABEL = { dewasa: 'Natal Umum / Dewasa', anak: 'Natal Anak', pendamping: 'Pendamping Anak' };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-blue-600 to-indigo-600">
-      <Navbar settings={settings} />
-      <div className="pt-24 pb-12 px-4 flex items-center justify-center min-h-screen">
+    <SiteShell title={t('ticket.title')}>
+      <div className="pt-10 pb-12 px-4 flex items-center justify-center">
         <div className="bg-white rounded-3xl shadow-2xl overflow-hidden max-w-md w-full animate-in">
           {/* Header */}
           <div className="bg-gradient-to-r from-blue-500 to-indigo-500 p-6 text-white text-center">
@@ -198,6 +197,6 @@ export default function Ticket() {
           </div>
         </div>
       </div>
-    </div>
+    </SiteShell>
   );
 }

@@ -2,7 +2,10 @@ import { useState, useEffect } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeftIcon, CheckIcon, CalendarIcon, MapPinIcon, MinusIcon, PlusIcon, CopyIcon, DownloadIcon, MailIcon, AlertCircleIcon } from '../../components/icons';
 import { useLanguageStore } from '../../hooks/useLanguage';
-import { Navbar } from '../../components/Navbar';
+import SiteShell from '../../site/SiteShell';
+import { BookingLayout, BookingInfo, BookingConsents, SiteSubmit, allConsentsChecked } from '../../site/Booking';
+import { useSiteStore } from '../../site/useSite';
+import { tx } from '../../site/helpers';
 import { Button, Input, Loading, toast } from '../../components/ui';
 import api from '../../utils/api';
 import NatalParticipants, { validateGroup, toPayload, CATEGORY } from './NatalParticipants';
@@ -51,7 +54,9 @@ export default function Register() {
   const [submitting, setSubmitting] = useState(false);
   const [success, setSuccess] = useState(null);
   const [errors, setErrors] = useState({});
-  const [settings, setSettings] = useState({});
+  const booking = useSiteStore((st) => st.site.booking);
+  // Centang persetujuan (Admin → Tampilan Website → Halaman Booking)
+  const [consents, setConsents] = useState([]);
   const draftKey = draftKeyFor(slug);
   const [savedDraft] = useState(() => loadDraft(draftKey));
   const [form, setForm] = useState(() => ({ ...EMPTY_FORM, ...(savedDraft?.form || {}) }));
@@ -88,10 +93,9 @@ export default function Register() {
   };
 
   useEffect(() => {
-    Promise.all([api.get(`/events/${slug}`), api.get('/settings')])
-      .then(([e, s]) => {
+    api.get(`/events/${slug}`)
+      .then((e) => {
         setEvent(e.data.data);
-        setSettings(s.data.data || {});
         // Ambil daftar domain yang diizinkan bila event membatasi prefix ATAU
         // event Internal Astra (karyawan Astra wajib email domain Astra).
         if (e.data.data?.restrict_email || e.data.data?.internal_astra) {
@@ -159,6 +163,7 @@ export default function Register() {
         if (g) errs.participants = g;
       }
     } else if (form.ticket_count > maxPerPerson) errs.submit = `Maksimal ${maxPerPerson} tiket per orang`;
+    if (!allConsentsChecked(booking, consents)) errs.consent = 'Centang semua persetujuan terlebih dahulu';
     setErrors(errs);
     return Object.keys(errs).length === 0;
   };
@@ -234,9 +239,8 @@ export default function Register() {
 
   if (success) {
     return (
-      <div className="min-h-screen bg-slate-50">
-        <Navbar settings={settings} />
-        <div className="pt-20 pb-12 px-4 flex items-center justify-center">
+      <SiteShell title={name}>
+        <div className="pt-10 pb-12 px-4 flex items-center justify-center">
           <div className="bg-white rounded-xl border border-slate-200 p-8 max-w-md w-full text-center animate-in">
             <div className="w-14 h-14 bg-emerald-100 rounded-full flex items-center justify-center mx-auto mb-4">
               <CheckIcon className="w-7 h-7 text-emerald-600" />
@@ -334,44 +338,25 @@ export default function Register() {
             </Button>
           </div>
         </div>
-      </div>
+      </SiteShell>
     );
   }
 
   return (
-    <div className="min-h-screen bg-slate-50">
-      <Navbar settings={settings} />
-      <div className="pt-20 pb-12 px-4">
-        <div className="max-w-lg mx-auto">
-          <button 
-            onClick={() => navigate(-1)} 
-            className="flex items-center gap-2 text-slate-500 hover:text-slate-900 mb-6 text-sm transition-colors"
+    <SiteShell title={name}>
+      <BookingLayout event={event}>
+        <div className="site-form">
+          <button
+            type="button"
+            onClick={() => navigate(-1)}
+            className="site-h flex items-center gap-2 mb-3 text-lg hover:underline"
+            style={{ color: 'var(--site-text)' }}
           >
             <ArrowLeftIcon className="w-4 h-4" />
             Kembali
           </button>
-          
-          <div className="bg-white rounded-xl border border-slate-200 overflow-hidden animate-in">
-            {/* Event Info Header */}
-            <div className="bg-slate-50 px-6 py-4 border-b border-slate-100">
-              <h1 className="font-bold text-slate-900 mb-2">{name}</h1>
-              <div className="flex flex-wrap gap-4 text-sm text-slate-500">
-                <div className="flex items-center gap-1.5">
-                  <CalendarIcon className="w-4 h-4" />
-                  {formatDate(event.event_date)}
-                </div>
-                {event.location && (
-                  <div className="flex items-center gap-1.5">
-                    <MapPinIcon className="w-4 h-4" />
-                    {event.location}
-                  </div>
-                )}
-              </div>
-            </div>
-            
-            {/* Form */}
-            <div className="p-6">
-              <h2 className="font-semibold text-slate-900 mb-4">Data Pendaftaran</h2>
+          <div>
+            <div>
               <div className="mb-4 p-3 bg-slate-50 border border-slate-200 rounded-lg flex items-start gap-2">
                 <AlertCircleIcon className="w-4 h-4 text-slate-400 flex-shrink-0 mt-0.5" />
                 <p className="text-xs text-slate-600">
@@ -555,14 +540,17 @@ export default function Register() {
                   </div>
                 )}
                 
-                <Button type="submit" className="w-full" size="lg" loading={submitting}>
-                  {submitting ? 'Mendaftar...' : 'Daftar Sekarang'}
-                </Button>
+                <BookingInfo event={event} />
+                <BookingConsents value={consents} onChange={(v) => { setConsents(v); setErrors((er) => ({ ...er, consent: '' })); }} error={errors.consent} />
+
+                <SiteSubmit loading={submitting}>
+                  {submitting ? 'Mendaftar...' : tx(booking?.submit, language, 'SUBMIT BOOKING')}
+                </SiteSubmit>
               </form>
             </div>
           </div>
         </div>
-      </div>
-    </div>
+      </BookingLayout>
+    </SiteShell>
   );
 }
