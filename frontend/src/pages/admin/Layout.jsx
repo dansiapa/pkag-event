@@ -2,10 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { LayoutDashboardIcon, CalendarIcon, ImageIcon, UsersIcon, SettingsIcon, LogOutIcon, MenuIcon, XIcon, QrCodeIcon, ClipboardListIcon, PaletteIcon, FileTextIcon, MailIcon, UtensilsIcon } from '../../components/icons';
 import { useAuthStore } from '../../hooks/useAuth';
-
-// Auto-logout jika tidak ada aktivitas (selaras dengan sesi server 5 menit).
-const IDLE_MINUTES = 5;
-const IDLE_MS = IDLE_MINUTES * 60 * 1000;
+import { useIdleMs } from '../../utils/sessionConfig';
 
 // Menu items with role access
 // admin: full access, officer: view only, usher: scanner only
@@ -48,8 +45,9 @@ export default function AdminLayout() {
     }
   };
 
-  // Auto-logout setelah IDLE_MINUTES tanpa aktivitas (mouse/keys/scroll/touch/click).
-  // Server juga menegakkan hal yang sama, ini untuk UX proaktif di sisi klien.
+  // Auto-logout setelah tidak ada aktivitas (mouse/keys/scroll/touch/click).
+  // Durasinya mengikuti server (SESSION_IDLE_MINUTES, default 5 menit).
+  const IDLE_MS = useIdleMs('admin');
   const idleTimer = useRef(null);
   useEffect(() => {
     const doIdleLogout = async () => {
@@ -67,7 +65,7 @@ export default function AdminLayout() {
       if (idleTimer.current) clearTimeout(idleTimer.current);
       events.forEach(ev => window.removeEventListener(ev, reset));
     };
-  }, [logout, navigate]);
+  }, [logout, navigate, IDLE_MS]);
 
   const isActive = (path) => {
     if (path === '/admin') return location.pathname === '/admin';

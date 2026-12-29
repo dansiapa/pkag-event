@@ -8,7 +8,8 @@ import { generateTicketCode, generateQRDataURL, generateQRBuffer } from '../util
 import { sendTicketEmail, buildTicketUrl, isMailerConfigured } from '../utils/mailer.js';
 import { emailMatchesPrefix } from './emailPrefixes.js';
 import { toInt } from '../utils/coerce.js';
-import { isNatalRegistration, normalizeParticipants, CATEGORY_LABEL, NATAL, isAnak } from '../utils/natal.js';
+import { isNatalRegistration, normalizeParticipants, CATEGORY_LABEL, NATAL } from '../utils/natal.js';
+import { usesAnakQuota, getEventUsage, syncAvailableTickets } from '../utils/capacity.js';
 
 const router = express.Router();
 
@@ -41,13 +42,29 @@ router.post('/',
       
       // Check event exists and open
       const event = await db.prepare(`
-        SELECT * FROM events WHERE id = ? AND is_active = 1 AND registration_open = 1
+        SELECT * FROM events WHERE id = ? AND is_active = 1
       `).get(event_id);
-      
+
       if (!event) {
         return res.status(404).json({ success: false, message: 'Event tidak ditemukan atau sudah ditutup' });
       }
-      
+      // Ditutup manual oleh admin (tombol "Tutup Pendaftaran").
+      if (Number(event.registration_open) !== 1) {
+        return res.status(400).json({ success: false, message: 'Pendaftaran sudah ditutup oleh panitia', data: { field: 'registration_window' } });
+      }
+
+      // Periode registrasi (diatur admin). Berlaku juga untuk link khusus.
+      const now = Date.now();
+      const wib = (iso) => new Date(iso).toLocaleString('id-ID', {
+        timeZone: 'Asia/Jakarta', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit',
+      }) + ' WIB';
+      if (event.registration_start && now < Date.parse(event.registration_start)) {
+        return res.status(400).json({ success: false, message: `Registrasi belum dibuka. Dibuka mulai ${wib(event.registration_start)}`, data: { field: 'registration_window' } });
+      }
+      if (event.registration_end && now > Date.parse(event.registration_end)) {
+        return res.status(400).json({ success: false, message: `Registrasi sudah ditutup sejak ${wib(event.registration_end)}`, data: { field: 'registration_window' } });
+      }
+
       // Validate ticket count - batas maksimal diatur admin per event
       // (event.max_ticket_per_person), bukan angka tetap.
       const maxPerPerson = toInt(event.max_ticket_per_person, { min: 1, max: 50, fallback: 2 });
@@ -67,32 +84,33 @@ router.post('/',
         ? participants.length
         : toInt(ticket_count, { min: 1, max: maxPerPerson, fallback: 1 });
 
-      // Kuota: event biasa -> semua tiket memakai available_tickets.
-      // Natal -> dewasa & pendamping memakai tiket Natal Astra (available_tickets),
-      //          anak memakai kuota Natal Anak (natal_anak_quota).
-      const anakQty = natalMode ? participants.filter(isAnak).length : 0;
+      // Kuota (dihitung dari tiket terdaftar, lihat utils/capacity.js):
+      //   event biasa -> semua tiket memakai kuota umum (total_tickets).
+      //   Natal       -> dewasa memakai kuota Natal Umum (total_tickets),
+      //                  anak + pendamping anak memakai kuota Natal Anak (natal_anak_quota).
+      // Admin bisa mengizinkan melebihi kapasitas (allow_over_capacity).
+      const anakQty = natalMode ? participants.filter(p => usesAnakQuota(p.category)).length : 0;
       const mainQty = ticketQty - anakQty;
+      const overCapacity = Number(event.allow_over_capacity) === 1;
+      const usage = await getEventUsage(db, event_id);
+      const mainLeft = Math.max((Number(event.total_tickets) || 0) - usage.mainUsed, 0);
 
-      if (event.available_tickets < mainQty) {
+      if (!overCapacity && mainQty > 0 && mainLeft < mainQty) {
         return res.status(400).json({
           success: false,
           message: natalMode
-            ? `Tiket Natal Astra tidak cukup. Tersisa ${Math.max(event.available_tickets, 0)} tiket dewasa`
-            : `Tiket tidak cukup. Tersisa ${event.available_tickets} tiket`,
+            ? (mainLeft > 0 ? `Tiket Natal Umum tidak cukup. Tersisa ${mainLeft} tiket dewasa` : 'Tiket Natal Umum sudah habis')
+            : `Tiket tidak cukup. Tersisa ${mainLeft} tiket`,
           data: natalMode ? { field: 'participants' } : undefined,
         });
       }
-      if (anakQty > 0) {
-        const used = await db.prepare(`
-          SELECT COUNT(*) AS c FROM event_tickets
-          WHERE event_id = ? AND category = 'anak' AND status = 'confirmed'
-        `).get(event_id);
-        const left = Math.max((Number(event.natal_anak_quota) || 0) - (Number(used?.c) || 0), 0);
+      if (!overCapacity && anakQty > 0) {
+        const left = Math.max((Number(event.natal_anak_quota) || 0) - usage.anakUsed, 0);
         if (left < anakQty) {
           return res.status(400).json({
             success: false,
             message: left > 0
-              ? `Kuota Natal Anak tidak cukup. Tersisa ${left} anak`
+              ? `Kuota Natal Anak (anak + pendamping) tidak cukup. Tersisa ${left} tempat`
               : 'Kuota Natal Anak sudah penuh',
             data: { field: 'participants' },
           });
@@ -246,11 +264,13 @@ router.post('/',
         ticketCodes.push(ticketCode);
       }
       
-      // Update available tickets
-      // Natal: hanya dewasa & pendamping yang mengurangi tiket Natal Astra.
-      // Kuota Natal Anak dihitung langsung dari baris tiket kategori 'anak'.
-      if (mainQty > 0) {
-        await db.prepare('UPDATE events SET available_tickets = available_tickets - ? WHERE id = ?').run(mainQty, event_id);
+      // Hitung ulang available_tickets dari tiket terdaftar (Natal: hanya dewasa;
+      // anak + pendamping dihitung di kuota Natal Anak). Tidak memakai
+      // "available - n" supaya tidak melenceng saat kapasitas diedit.
+      try {
+        await syncAvailableTickets(db, event_id);
+      } catch (e) {
+        console.error('Sync available_tickets error:', e);
       }
       
       // Generate QR codes. Natal: SATU QR (kode utama) untuk semua peserta;
