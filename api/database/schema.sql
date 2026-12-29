@@ -234,9 +234,9 @@ CREATE INDEX IF NOT EXISTS idx_consumption_sessions_event ON consumption_session
 CREATE INDEX IF NOT EXISTS idx_consumption_entries_session ON consumption_entries(session_id);
 CREATE INDEX IF NOT EXISTS idx_consumption_entries_status ON consumption_entries(status);
 
--- Default admin (password: Pkag2026Astra)
-INSERT OR IGNORE INTO users (username, password_hash, full_name, email, role) 
-VALUES ('adminpkag', '$2a$12$fDeaWILJzRH6eLK5TONajuAC8TqqvAshR/6b4IbECeOwObXyhxNka', 'Administrator PKAG', 'pkag@astra.co.id', 'admin');
+-- Akun admin TIDAK di-seed di sini (tanpa username/password/hash default — CWE-798).
+-- Buat admin pertama dari folder api/:
+--   node scripts/create-admin.js <username> "<Nama Lengkap>" [email] [password]
 
 -- Default settings
 INSERT OR IGNORE INTO settings (key, value_id, value_en) VALUES 

@@ -80,7 +80,7 @@ export default function Login() {
               <Input
                 type="text"
                 label="Username"
-                placeholder="adminpkag"
+                placeholder="username"
                 value={form.username}
                 onChange={(e) => setForm({ ...form, username: e.target.value })}
                 required

@@ -17,8 +17,8 @@ const SCOPE = 'https://www.googleapis.com/auth/drive';
 const email = process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL || '';
 let privateKey = process.env.GOOGLE_PRIVATE_KEY || '';
 if (privateKey.includes('\\n')) privateKey = privateKey.replace(/\\n/g, '\n');
-// Folder tujuan di-hardcode sebagai default (nilai env tetap menangkap bila ada)
-const rootFolderId = process.env.GOOGLE_DRIVE_FOLDER_ID || '1dMFMLRMvgY8vrjMZGAjTMa18PrODNOrn';
+// Folder tujuan WAJIB dari env (tidak ada nilai default di kode).
+const rootFolderId = String(process.env.GOOGLE_DRIVE_FOLDER_ID || '').trim();
 
 let cachedToken = null; // { token, expiresAt }
 

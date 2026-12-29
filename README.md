@@ -100,10 +100,17 @@ cd ../frontend && npm install && npm run build
 
 5. Deploy ke Vercel atau jalankan `vercel dev`
 
-## Default Login
+## Akun Admin
 
-- **Username:** `adminpkag`
-- **Password:** `Pkag2026Astra`
+Tidak ada akun/password default. Buat admin pertama dari folder `api/`:
+
+```bash
+cd api
+node scripts/create-admin.js <username> "<Nama Lengkap>" [email] [password]
+```
+
+Bila password tidak diisi, script membuat password acak dan menampilkannya sekali.
+Admin wajib memakai MFA (aplikasi authenticator) saat login pertama.
 
 ## Project Structure
 

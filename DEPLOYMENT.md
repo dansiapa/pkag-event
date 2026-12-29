@@ -74,7 +74,7 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 - **Framework Preset:** Other
 - **Build Command:** `cd frontend && npm install && npm run build`
 - **Output Directory:** `frontend/dist`
-- **Install Command:** `cd backend && npm install`
+- **Install Command:** `cd api && npm install`
 
 ### Step 4: Deploy
 
@@ -85,8 +85,8 @@ Klik "Deploy" dan tunggu proses selesai.
 Setelah deploy, buka Vercel terminal atau jalankan lokal:
 
 ```bash
-cd backend
-node create-admin.js
+cd api
+node scripts/create-admin.js <username> "<Nama Lengkap>" [email] [password]
 ```
 
 Atau gunakan Turso CLI:
@@ -100,16 +100,20 @@ VALUES ('admin', '<bcrypt-hash>', 'Administrator', 'admin');
 **Ringkasan:** file dari form diunggah browser langsung ke Apps Script Web App
 (berjalan atas akun Google pemilik folder), sehingga tidak terkena limit body
 4,5MB serverless Vercel. Backend hanya memvalidasi + menerbitkan tiket HMAC.
-**Konfigurasi folder & secret sudah di-hardcode** di `apps-script/Code.gs` dan
-backend — tidak perlu mengisi Script Properties / env Google.
+**Folder tujuan & secret TIDAK ditulis di kode** (temuan SAST CWE-798). Isi lewat
+Script Properties (Apps Script) dan env (backend). Secret di kedua sisi harus sama.
 
 **Langkah (sekali saja):**
-1. Buka https://script.google.com → New project → tempel isi `apps-script/Code.gs`
-2. Deploy → New deployment → **Web app** → *Execute as: Me*, *Who has access: Anyone* → Authorize → salin **Web app URL**
-3. Tambahkan **satu** env var berikut di Vercel (atau minta URL-nya di-hardcode ke `api/config.js`):
+1. Buat secret acak (min. 32 karakter): `openssl rand -hex 32`
+2. Buka https://script.google.com → New project → tempel isi `apps-script/Code.gs`
+3. Project Settings → **Script Properties** → tambahkan `ROOT_FOLDER_ID` (ID folder Drive tujuan)
+   dan `UPLOAD_SECRET` (secret dari langkah 1)
+4. Deploy → New deployment → **Web app** → *Execute as: Me*, *Who has access: Anyone* → Authorize → salin **Web app URL**
+5. Tambahkan env var berikut di Vercel / AWS:
 
 ```
 APPS_SCRIPT_UPLOAD_URL=<Web app URL hasil deploy Apps Script>
+APPS_SCRIPT_SECRET=<secret yang sama dengan UPLOAD_SECRET>
 ```
 
 **Opsional (verifikasi lebih ketat via service account)** — bila ingin backend
@@ -154,7 +158,7 @@ tampil normal.
 
 ### Backend
 ```bash
-cd backend
+cd api
 npm install
 cp .env.example .env  # Edit dengan credentials Turso
 npm start

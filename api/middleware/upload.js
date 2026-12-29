@@ -1,6 +1,6 @@
 import multer from 'multer';
 import path from 'path';
-import { v4 as uuidv4 } from 'uuid';
+import { randomUUID as uuidv4 } from 'crypto';
 import config from '../config.js';
 
 // Use memory storage for Vercel serverless (no persistent filesystem)
@@ -44,7 +44,11 @@ const upload = multer({
     fileSize: config.maxFileSize,
     files: 1, // Only 1 file at a time
     fields: 15, // Max non-file fields (form event kirim 13 field; naikkan jika menambah field)
-    fieldSize: 1024 * 100 // 100KB max field size
+    fieldSize: 1024 * 100, // 100KB max field size
+    // Anti-DoS (CVE-2026-5079 / CVE-2026-82333): form upload hanya memakai nama
+    // field datar, jadi tolak nama ber-bracket yang dalam / indeks array besar.
+    fieldNestingDepth: 1,
+    fieldArrayIndexLimit: 20
   }
 });
 

@@ -4,12 +4,15 @@
  * ============================================================
  *  (untuk Gmail pribadi — file menjadi milik akun Anda sendiri)
  *
- *  CARA SETUP (sekali saja, ±3 menit — konfigurasi SUDAH hardcoded):
+ *  CARA SETUP (sekali saja, ±5 menit):
  *  1. Buka https://script.google.com -> "New project"
  *  2. Ganti nama project, mis. "PKAG Upload Bridge"
  *  3. Hapus isi Code.gs, tempel SELURUH file ini
- *     (folder tujuan & secret sudah tertulis di bawah — tidak perlu
- *      mengisi Script Properties lagi)
+ *  3a. Project Settings (ikon gerigi) -> Script Properties -> tambahkan:
+ *        ROOT_FOLDER_ID = <ID folder Google Drive tujuan>
+ *        UPLOAD_SECRET  = <string acak min. 32 karakter, mis. openssl rand -hex 32>
+ *      UPLOAD_SECRET HARUS sama dengan env APPS_SCRIPT_SECRET di backend.
+ *      JANGAN menulis secret di file ini (file ini ada di repository).
  *  4. Klik "Deploy" -> "New deployment" -> pilih jenis "Web app":
  *        - Execute as  : Me (akun Anda)
  *        - Who has access : Anyone   <- WAJIB, agar bisa dipanggil browser
@@ -25,16 +28,14 @@
  * ============================================================
  */
 
-// ==== KONFIGURASI (SUDAH HARDCODE — tidak perlu isi Script Properties) ====
-// Folder tujuan: "Talent Natal Astra 2026"
-const DEFAULT_ROOT_FOLDER_ID = '1dMFMLRMvgY8vrjMZGAjTMa18PrODNOrn';
-// Secret tiket upload — HARUS sama dengan APPS_SCRIPT_SECRET di backend
-const DEFAULT_UPLOAD_SECRET = '6e3af8f03fef176872eb9c2562ba7a5c0ad605ee5814db6a1e03c01f4190fe00';
-
-// (Opsional) bila suatu saat ingin ubah tanpa edit kode, isi Script Properties
+// ==== KONFIGURASI: WAJIB dari Script Properties (tidak ada nilai di kode) ====
+// ROOT_FOLDER_ID : folder Google Drive tujuan upload
+// UPLOAD_SECRET  : secret HMAC tiket upload, sama dengan APPS_SCRIPT_SECRET di backend
 const _props = PropertiesService.getScriptProperties();
-const ROOT_FOLDER_ID = _props.getProperty('ROOT_FOLDER_ID') || DEFAULT_ROOT_FOLDER_ID;
-const UPLOAD_SECRET = _props.getProperty('UPLOAD_SECRET') || DEFAULT_UPLOAD_SECRET;
+const ROOT_FOLDER_ID = (_props.getProperty('ROOT_FOLDER_ID') || '').trim();
+const UPLOAD_SECRET_RAW = (_props.getProperty('UPLOAD_SECRET') || '').trim();
+// Secret terlalu pendek dianggap belum disetel.
+const UPLOAD_SECRET = UPLOAD_SECRET_RAW.length >= 32 ? UPLOAD_SECRET_RAW : '';
 
 /** Cek status: buka URL web app di browser -> harus tampil JSON ok:true */
 function doGet() {
