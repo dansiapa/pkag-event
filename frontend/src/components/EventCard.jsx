@@ -17,7 +17,8 @@ export function EventCard({ event }) {
   // Use correct field names from backend
   const name = language === 'id' ? event.name_id : event.name_en;
   const spotsLeft = event.available_tickets;
-  const isFull = spotsLeft <= 0;
+  // Admin bisa mengizinkan pendaftaran melebihi kapasitas.
+  const isFull = spotsLeft <= 0 && Number(event.allow_over_capacity) !== 1;
   const isAlmostFull = spotsLeft > 0 && spotsLeft <= 10;
   const posterUrl = getImageUrl(event.poster_path);
 

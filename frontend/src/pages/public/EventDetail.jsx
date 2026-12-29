@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useParams } from 'react-router-dom';
-import { UsersIcon } from '../../components/icons';
+import { UsersIcon, ClockIcon } from '../../components/icons';
+import { registrationWindow, formatWib } from '../../utils/registrationWindow';
 import { useLanguageStore } from '../../hooks/useLanguage';
 import { Loading } from '../../components/ui';
 import api from '../../utils/api';
@@ -36,8 +37,10 @@ export default function EventDetail() {
 
   const name = language === 'id' ? event.name_id : event.name_en;
   const description = language === 'id' ? event.description_id : event.description_en;
-  const isSoldOut = event.available_tickets <= 0;
-  const isClosed = !event.registration_open;
+  const isSoldOut = event.available_tickets <= 0 && Number(event.allow_over_capacity) !== 1;
+  const regWindow = registrationWindow(event);
+  const isClosed = !event.registration_open || regWindow.state === 'closed';
+  const notYetOpen = regWindow.state === 'not_yet';
 
   return (
     <SiteShell title={name}>
@@ -49,9 +52,20 @@ export default function EventDetail() {
             <UsersIcon className="w-5 h-5" />
             {Math.max(event.available_tickets, 0)} / {event.total_tickets} {t('events.seatsLeft')}
           </div>
+          {(regWindow.start || regWindow.end) && (
+            <div className="flex items-start gap-2 mt-2 site-h text-lg">
+              <ClockIcon className="w-5 h-5 mt-0.5" />
+              <div>
+                {regWindow.start && <p>{language === 'id' ? 'Registrasi dibuka' : 'Registration opens'}: {formatWib(regWindow.start, language)}</p>}
+                {regWindow.end && <p>{language === 'id' ? 'Registrasi ditutup' : 'Registration closes'}: {formatWib(regWindow.end, language)}</p>}
+              </div>
+            </div>
+          )}
           <div className="mt-6">
             {isSoldOut ? (
               <span className="site-h inline-block rounded-full px-5 py-2 text-lg bg-white/70">{t('events.soldOut')}</span>
+            ) : notYetOpen ? (
+              <span className="site-h inline-block rounded-full px-5 py-2 text-lg bg-white/70">{language === 'id' ? 'Registrasi belum dibuka' : 'Registration not open yet'}</span>
             ) : isClosed ? (
               <span className="site-h inline-block rounded-full px-5 py-2 text-lg bg-white/70">{t('events.closed')}</span>
             ) : (

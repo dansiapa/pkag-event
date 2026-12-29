@@ -24,7 +24,7 @@ export const Input = forwardRef(({
           {label}
         </label>
       )}
-      <input ref={ref} className={inputClass} {...props} />
+      <input ref={ref} className={inputClass} aria-invalid={error ? true : undefined} {...props} />
       {error && <p className="mt-1.5 text-sm text-red-600">{error}</p>}
       {hint && !error && <p className="mt-1.5 text-sm text-gray-500">{hint}</p>}
     </div>
@@ -58,7 +58,7 @@ export const Textarea = forwardRef(({
           {label}
         </label>
       )}
-      <textarea ref={ref} rows={rows} className={inputClass} {...props} />
+      <textarea ref={ref} rows={rows} className={inputClass} aria-invalid={error ? true : undefined} {...props} />
       {error && <p className="mt-1.5 text-sm text-red-600">{error}</p>}
       {hint && !error && <p className="mt-1.5 text-sm text-gray-500">{hint}</p>}
     </div>
@@ -129,7 +129,7 @@ export const AutoTextarea = forwardRef(({
           {label}
         </label>
       )}
-      <textarea ref={setRef} rows={rows} className={inputClass} {...props} />
+      <textarea ref={setRef} rows={rows} className={inputClass} aria-invalid={error ? true : undefined} {...props} />
       {error && <p className="mt-1.5 text-sm text-red-600">{error}</p>}
       {hint && !error && <p className="mt-1.5 text-sm text-gray-500">{hint}</p>}
     </div>
@@ -162,7 +162,7 @@ export const Select = forwardRef(({
           {label}
         </label>
       )}
-      <select ref={ref} className={inputClass} {...props}>
+      <select ref={ref} className={inputClass} aria-invalid={error ? true : undefined} {...props}>
         {children}
       </select>
       {error && <p className="mt-1.5 text-sm text-red-600">{error}</p>}

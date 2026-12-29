@@ -8,10 +8,10 @@ export const NATAL = {
   maxPeserta: 5, // 1 QR maksimal 5 peserta (tidak mengikuti max_ticket_per_person)
   maxAnak: 4,
   maxPendamping: 2,
-  batasUmurAnak: 15, // anak: < 15 tahun
+  batasUmurAnak: 15, // anak: maksimal 15 tahun (<= 15)
 };
 
-/** Dewasa & pendamping memakai kuota tiket Natal Astra; anak memakai kuota Natal Anak. */
+/** Kuota: dewasa memakai kuota Natal Umum; anak + pendamping anak memakai kuota Natal Anak (lihat utils/capacity.js). */
 export const isAnak = (p) => p.category === 'anak';
 
 export const CATEGORIES = ['dewasa', 'anak', 'pendamping'];
@@ -77,8 +77,8 @@ export function normalizeParticipants(raw, { max, registrantName }) {
     if (category === 'anak') {
       const age = int(p.age);
       if (Number.isNaN(age)) return { error: `${label} (${name}): umur wajib diisi dengan angka` };
-      if (age < 0 || age >= NATAL.batasUmurAnak) {
-        return { error: `${name}: Natal Anak khusus usia di bawah ${NATAL.batasUmurAnak} tahun. Daftarkan sebagai Dewasa.` };
+      if (age < 0 || age > NATAL.batasUmurAnak) {
+        return { error: `${name}: Natal Anak khusus usia maksimal ${NATAL.batasUmurAnak} tahun. Daftarkan sebagai Dewasa.` };
       }
       if (!['L', 'P'].includes(p.gender)) return { error: `${label} (${name}): pilih jenis kelamin` };
       row.age = age;

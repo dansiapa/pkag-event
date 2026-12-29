@@ -1,6 +1,7 @@
 import { createClient } from '@libsql/client';
 import { generateTicketCode } from '../utils/qr.js';
 import { MFA_COLUMNS } from '../utils/mfaColumns.js';
+import { syncAvailableTickets } from '../utils/capacity.js';
 
 // Turso connection
 const client = createClient({
@@ -119,6 +120,11 @@ CREATE TABLE IF NOT EXISTS events (
     natal_anak_enabled INTEGER DEFAULT 0,
     natal_anak_quota INTEGER DEFAULT 0,
     special_link_key TEXT,
+    registration_start TEXT,
+    registration_end TEXT,
+    checkin_open INTEGER DEFAULT 1,
+    checkin_until TEXT,
+    allow_over_capacity INTEGER DEFAULT 0,
     max_ticket_per_person INTEGER DEFAULT 2,
     created_by INTEGER,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -431,6 +437,24 @@ export async function initDatabase() {
     await client.execute('ALTER TABLE events ADD COLUMN special_link_key TEXT');
     console.log('✅ Added events.special_link_key column');
   } catch (e) { /* sudah ada */ }
+  // ---- Periode registrasi (ISO UTC; NULL = tanpa batas) ----
+  for (const col of ['registration_start', 'registration_end']) {
+    try {
+      await client.execute(`ALTER TABLE events ADD COLUMN ${col} TEXT`);
+      console.log(`✅ Added events.${col} column`);
+    } catch (e) { /* sudah ada */ }
+  }
+  // ---- Kontrol admin: buka/tutup check-in & izinkan melebihi kapasitas ----
+  for (const [col, type] of [
+    ['checkin_open', 'INTEGER DEFAULT 1'],
+    ['checkin_until', 'TEXT'],
+    ['allow_over_capacity', 'INTEGER DEFAULT 0'],
+  ]) {
+    try {
+      await client.execute(`ALTER TABLE events ADD COLUMN ${col} ${type}`);
+      console.log(`✅ Added events.${col} column`);
+    } catch (e) { /* sudah ada */ }
+  }
   try {
     await client.execute('ALTER TABLE registrations ADD COLUMN division TEXT');
     console.log('✅ Added registrations.division column');
@@ -455,6 +479,14 @@ export async function initDatabase() {
   }
 
   await backfillEventTickets();
+
+  // Samakan available_tickets dengan tiket yang benar-benar terdaftar
+  // (sebelumnya bisa melenceng saat kapasitas diedit / pendamping dihitung umum).
+  try {
+    await syncAvailableTickets(dbWrapper);
+  } catch (e) {
+    console.error('Sync available_tickets gagal:', e.message);
+  }
 
   console.log('✅ Database initialized (Turso)');
 }

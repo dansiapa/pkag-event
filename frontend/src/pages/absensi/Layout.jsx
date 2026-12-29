@@ -55,9 +55,11 @@ export default function AbsensiLayout({ children }) {
     }
   };
 
-  // Auto-logout setelah 5 menit tanpa aktivitas (selaras sesi server).
+  // Auto-logout setelah tidak ada aktivitas (durasi mengikuti server:
+  // ABSENSI_SESSION_IDLE_MINUTES / SESSION_IDLE_MINUTES, default 5 menit).
   // Halaman Scan/Saya/FormFill tanpa sidebar ikut dijaga oleh AbsensiIdleGuard
   // di App.jsx — blok ini menjaga area staff (dengan sidebar).
+  const idleMs = useIdleMs('absensi');
   const idleTimer = useRef(null);
   useEffect(() => {
     const doIdleLogout = async () => {
@@ -66,7 +68,7 @@ export default function AbsensiLayout({ children }) {
     };
     const reset = () => {
       if (idleTimer.current) clearTimeout(idleTimer.current);
-      idleTimer.current = setTimeout(doIdleLogout, 5 * 60 * 1000);
+      idleTimer.current = setTimeout(doIdleLogout, idleMs);
     };
     const events = ['mousemove', 'mousedown', 'keydown', 'scroll', 'touchstart', 'click'];
     events.forEach((ev) => window.addEventListener(ev, reset, { passive: true }));
@@ -75,7 +77,7 @@ export default function AbsensiLayout({ children }) {
       if (idleTimer.current) clearTimeout(idleTimer.current);
       events.forEach((ev) => window.removeEventListener(ev, reset));
     };
-  }, [logout, navigate]);
+  }, [logout, navigate, idleMs]);
 
   // Logout otomatis saat deploy baru terdeteksi (bundle index.html berubah).
   // Cek tiap 60 detik: bila URL bundle JS berbeda -> sesi lama tidak valid.
