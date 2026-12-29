@@ -1,18 +1,115 @@
 import { Resend } from 'resend';
+import nodemailer from 'nodemailer';
 import { generateQRBuffer } from './qr.js';
 
-// Email dikirim via Resend (https://resend.com).
-// Env var yang dibutuhkan:
-//   RESEND_API_KEY  - API key dari dashboard Resend
-//   MAIL_FROM       - alamat pengirim, mis: "PKAG Event <no-reply@nawala-team.net>"
-//   APP_URL         - base URL aplikasi, mis: https://pkag-event.nawala-team.net
+// Email dikirim lewat SALAH SATU jalur (dipilih env MAIL_DRIVER):
+//
+//   smtp   - server SMTP apa pun (Office 365, Google Workspace, Amazon SES, dll.)
+//            SMTP_HOST, SMTP_PORT (587), SMTP_SECURE (true utk 465),
+//            SMTP_USER, SMTP_PASS
+//   resend - Resend (https://resend.com): RESEND_API_KEY
+//
+// Bila MAIL_DRIVER kosong: SMTP dipakai jika SMTP_HOST diisi, selain itu Resend.
+// Env umum:
+//   MAIL_FROM - alamat pengirim, mis: "PKAG Event <no-reply@domain-anda.id>"
+//   APP_URL   - base URL aplikasi, mis: https://pkag-event.nawala-team.net
 const resendApiKey = process.env.RESEND_API_KEY;
-const mailFrom = process.env.MAIL_FROM || 'PKAG Event <onboarding@resend.dev>';
+const smtpHost = process.env.SMTP_HOST;
+const mailDriver = (process.env.MAIL_DRIVER || (smtpHost ? 'smtp' : 'resend')).toLowerCase();
 const appUrl = (process.env.APP_URL || process.env.FRONTEND_URL || '').replace(/\/+$/, '');
 
-const resend = resendApiKey ? new Resend(resendApiKey) : null;
+const defaultFrom = mailDriver === 'smtp'
+  ? (process.env.SMTP_USER ? `PKAG Event <${process.env.SMTP_USER}>` : 'PKAG Event <no-reply@localhost>')
+  : 'PKAG Event <onboarding@resend.dev>';
+const mailFrom = process.env.MAIL_FROM || defaultFrom;
 
-export const isMailerConfigured = () => Boolean(resend);
+const resend = mailDriver === 'resend' && resendApiKey ? new Resend(resendApiKey) : null;
+
+const smtpPort = parseInt(process.env.SMTP_PORT, 10) || 587;
+const smtp = mailDriver === 'smtp' && smtpHost
+  ? nodemailer.createTransport({
+      host: smtpHost,
+      port: smtpPort,
+      // true = TLS langsung (port 465); false = STARTTLS (port 587)
+      secure: process.env.SMTP_SECURE
+        ? /^(1|true|yes)$/i.test(process.env.SMTP_SECURE)
+        : smtpPort === 465,
+      auth: process.env.SMTP_USER
+        ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS || '' }
+        : undefined,
+      // Batasi waktu tunggu agar request pendaftaran tidak menggantung lama
+      connectionTimeout: 15000,
+      greetingTimeout: 15000,
+      socketTimeout: 30000,
+    })
+  : null;
+
+if (mailDriver !== 'smtp' && mailDriver !== 'resend') {
+  console.warn(`Mailer: MAIL_DRIVER "${mailDriver}" tidak dikenal (pakai smtp | resend)`);
+}
+
+export const isMailerConfigured = () => Boolean(resend || smtp);
+
+const notConfiguredMessage = () => (mailDriver === 'smtp'
+  ? 'Email belum dikonfigurasi (SMTP_HOST kosong)'
+  : 'Email belum dikonfigurasi (RESEND_API_KEY kosong)');
+
+/**
+ * Kirim satu email lewat jalur yang aktif.
+ * attachments: [{ filename, content (Buffer), contentType, contentId? }]
+ *   contentId diisi -> lampiran inline untuk <img src="cid:...">.
+ * Mengembalikan { sent, id?, error? } — tidak pernah throw.
+ */
+async function deliver({ to, subject, html, text, attachments = [], logTag = '' }) {
+  if (!isMailerConfigured()) return { sent: false, error: notConfiguredMessage() };
+  if (!to) return { sent: false, error: 'Alamat email kosong' };
+
+  try {
+    if (smtp) {
+      const info = await smtp.sendMail({
+        from: mailFrom,
+        to,
+        subject,
+        html,
+        text,
+        attachments: attachments.map((a) => ({
+          filename: a.filename,
+          content: a.content,
+          contentType: a.contentType,
+          ...(a.contentId ? { cid: a.contentId, contentDisposition: 'inline' } : {}),
+        })),
+      });
+      return { sent: true, id: info.messageId };
+    }
+
+    // Resend: `content` HARUS string base64. SDK melakukan JSON.stringify apa
+    // adanya, sehingga Buffer akan jadi {"type":"Buffer","data":[...]} yang tidak
+    // dikenali. Nama field inline yang benar adalah `contentId` (SDK >= 5).
+    const { data, error } = await resend.emails.send({
+      from: mailFrom,
+      to: [to],
+      subject,
+      html,
+      text,
+      ...(attachments.length ? {
+        attachments: attachments.map((a) => ({
+          filename: a.filename,
+          content: Buffer.isBuffer(a.content) ? a.content.toString('base64') : a.content,
+          contentType: a.contentType,
+          ...(a.contentId ? { contentId: a.contentId } : {}),
+        })),
+      } : {}),
+    });
+    if (error) {
+      console.error(`Mailer: Resend error${logTag}`, error);
+      return { sent: false, error: error.message || 'Gagal mengirim email' };
+    }
+    return { sent: true, id: data?.id };
+  } catch (err) {
+    console.error(`Mailer: gagal mengirim (${mailDriver})${logTag}`, err);
+    return { sent: false, error: err.message || 'Gagal mengirim email' };
+  }
+}
 
 export const buildTicketUrl = (ticketCode) =>
   appUrl ? `${appUrl}/ticket/${ticketCode}` : `/ticket/${ticketCode}`;
@@ -148,9 +245,9 @@ const buildTicketText = ({ fullName, eventName, eventDate, location, tickets, ti
  * diproses sebagai satu tiket dari `ticketCode`.
  */
 export async function sendTicketEmail({ to, fullName, eventName, eventDate, location, tickets, ticketCode, ticketCount = 1, participants = null }) {
-  if (!resend) {
-    console.warn('Mailer: RESEND_API_KEY belum diset, email tiket dilewati');
-    return { sent: false, error: 'Email belum dikonfigurasi (RESEND_API_KEY kosong)' };
+  if (!isMailerConfigured()) {
+    console.warn(`Mailer: ${notConfiguredMessage()}, email tiket dilewati`);
+    return { sent: false, error: notConfiguredMessage() };
   }
   if (!to) {
     return { sent: false, error: 'Alamat email peserta kosong' };
@@ -162,56 +259,26 @@ export async function sendTicketEmail({ to, fullName, eventName, eventDate, loca
   const payload = { fullName, eventName, eventDate, location, tickets: list, ticketCount, participants };
 
   try {
-    // Satu buffer QR per tiket, dikirim SEKALI sebagai inline attachment.
-    //
-    // Resend hanya punya SATU disposition per attachment: bila `content_id`
-    // diisi, part tersebut jadi `Content-Disposition: inline` dan TIDAK muncul
-    // di daftar lampiran. Agar QR tetap bisa diunduh peserta, tiap tiket
-    // dikirim dua part dengan nama file berbeda:
-    //   - inline  : dipakai oleh <img src="cid:ticket-qr-N"> di body HTML
-    //   - file    : lampiran biasa (disposition attachment) untuk diunduh/disave
-    //
-    // Catatan penting soal API Resend:
-    //  1) Nama field inline yang benar adalah `contentId` (SDK >= 5). SDK lama
-    //     4.x mengirim `inline_content_id` yang DIABAIKAN API sehingga tidak
-    //     ada content-id sama sekali -> cid: tidak punya target -> QR tidak muncul.
-    //  2) `content` HARUS berupa string base64. SDK melakukan JSON.stringify
-    //     apa adanya, sehingga Buffer akan jadi {"type":"Buffer","data":[...]}
-    //     yang tidak dikenali sebagai isi file.
+    // Satu buffer QR per tiket. Setiap tiket dikirim sebagai DUA part dengan
+    // nama file berbeda, karena satu attachment hanya punya satu disposition:
+    //   - inline : dipakai oleh <img src="cid:ticket-qr-N"> di body HTML
+    //   - file   : lampiran biasa untuk diunduh / dicetak peserta
     const buffers = await Promise.all(list.map(t => generateQRBuffer(t.code)));
     const attachments = list.flatMap((t, i) => {
-      const b64 = buffers[i].toString('base64');
       const label = ticketCount > 1 ? `tiket-${t.no}-${t.code}.png` : `${t.code}.png`;
       return [
-        { // inline: untuk ditampilkan di body email
-          filename: label,
-          content: b64,
-          contentType: 'image/png',
-          contentId: `ticket-qr-${t.no}`,
-        },
-        { // lampiran biasa: bisa diunduh / di-print peserta
-          filename: label.replace(/\.png$/, '-qr.png'),
-          content: b64,
-          contentType: 'image/png',
-        },
+        { filename: label, content: buffers[i], contentType: 'image/png', contentId: `ticket-qr-${t.no}` },
+        { filename: label.replace(/\.png$/, '-qr.png'), content: buffers[i], contentType: 'image/png' },
       ];
     });
 
-    const { data, error } = await resend.emails.send({
-      from: mailFrom,
-      to: [to],
+    return await deliver({
+      to,
       subject: `E-Tiket ${eventName || 'Event'} - ${list[0].code}`,
       html: buildTicketHtml(payload),
       text: buildTicketText(payload),
       attachments,
     });
-
-    if (error) {
-      console.error('Mailer: Resend error', error);
-      return { sent: false, error: error.message || 'Gagal mengirim email' };
-    }
-
-    return { sent: true, id: data?.id };
   } catch (err) {
     console.error('Mailer: sendTicketEmail error', err);
     return { sent: false, error: err.message || 'Gagal mengirim email' };
@@ -223,7 +290,7 @@ export async function sendTicketEmail({ to, fullName, eventName, eventDate, loca
  * Tidak pernah throw — mengembalikan { sent, error }.
  */
 export async function sendMfaCodeEmail({ to, fullName, code, context = 'Admin PKAG Event' }) {
-  if (!resend) return { sent: false, error: 'Email belum dikonfigurasi (RESEND_API_KEY kosong)' };
+  if (!isMailerConfigured()) return { sent: false, error: notConfiguredMessage() };
   if (!to) return { sent: false, error: 'Alamat email kosong' };
 
   const html = `
@@ -258,23 +325,13 @@ export async function sendMfaCodeEmail({ to, fullName, code, context = 'Admin PK
     'Jika Anda tidak sedang login, abaikan email ini dan segera ganti password Anda.',
   ].join('\n');
 
-  try {
-    const { data, error } = await resend.emails.send({
-      from: mailFrom,
-      to: [to],
-      subject: `Kode verifikasi login: ${code}`,
-      html,
-      text,
-    });
-    if (error) {
-      console.error('Mailer: Resend error (MFA)', error);
-      return { sent: false, error: error.message || 'Gagal mengirim email' };
-    }
-    return { sent: true, id: data?.id };
-  } catch (err) {
-    console.error('Mailer: sendMfaCodeEmail error', err);
-    return { sent: false, error: err.message || 'Gagal mengirim email' };
-  }
+  return deliver({
+    to,
+    subject: `Kode verifikasi login: ${code}`,
+    html,
+    text,
+    logTag: ' (MFA)',
+  });
 }
 
 export default { sendTicketEmail, sendMfaCodeEmail, isMailerConfigured, buildTicketUrl };

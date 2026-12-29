@@ -3,9 +3,6 @@
 Panduan ini memindahkan aplikasi dari **Vercel + Turso** ke **AWS**. Hasil akhirnya:
 satu container (API + frontend) di **App Runner**, database di **RDS PostgreSQL**.
 
-> Deploy Vercel + Turso yang sekarang **tetap berjalan** selama Anda menyiapkan AWS.
-> Kode yang sama mendukung keduanya; pilihannya lewat env `DB_DRIVER`.
-
 ---
 
 ## 1. Arsitektur
@@ -19,9 +16,9 @@ satu container (API + frontend) di **App Runner**, database di **RDS PostgreSQL*
       │              └─ /*       → frontend React (hasil build)
       │  VPC connector
       ▼
- Amazon RDS PostgreSQL 16   (private, tidak bisa diakses dari internet)
+ Amazon RDS PostgreSQL 16  
 
- Layanan luar yang tetap dipakai: Resend (email), Cloudinary (poster),
+ Layanan luar: server SMTP (email), Google Cloud Storage (poster),
  Google Apps Script + Drive (file form & galeri)
 ```
 
@@ -30,7 +27,7 @@ satu container (API + frontend) di **App Runner**, database di **RDS PostgreSQL*
 | Image container | **ECR** (Elastic Container Registry) | Menyimpan image Docker |
 | Aplikasi | **App Runner** | HTTPS, auto-scaling, health check `/health` |
 | Database | **RDS PostgreSQL 16** | Satu database untuk modul Event & Absensi |
-| Keluar ke internet dari VPC | **NAT Gateway** | Dibutuhkan agar app bisa memanggil Resend/Cloudinary/Google (lihat §5) |
+| Keluar ke internet dari VPC | **NAT Gateway** | Dibutuhkan agar app bisa menjangkau SMTP & Google (lihat §5) |
 | Rahasia | **Secrets Manager** | Password DB, JWT secret, API key |
 
 Region yang disarankan: **ap-southeast-1 (Singapura)**. Sebelum mulai, pastikan App Runner
@@ -80,8 +77,14 @@ Contoh lengkap: [`app.env.example`](app.env.example).
 | `DATABASE_SSL` | ✓ | `verify` untuk RDS (sudah diset di image; bundle CA RDS ikut di image) |
 | `JWT_SECRET`, `COOKIE_SECRET`, `ABSENSI_JWT_SECRET` | ✓ | String acak 64 karakter — **Secrets Manager** |
 | `APP_URL`, `FRONTEND_URL`, `ALLOWED_ORIGINS` | ✓ | Domain aplikasi, mis. `https://event.domain-anda.id` |
-| `RESEND_API_KEY`, `MAIL_FROM` | – | Email tiket |
-| `CLOUDINARY_*` | – | Upload poster event |
+| `MFA_SECRET` | ✓ | Kunci enkripsi MFA admin — isi sekali, **jangan diganti** setelah admin memakai MFA |
+| `MAIL_DRIVER` | – | `smtp` atau `resend` (kosong: smtp bila `SMTP_HOST` diisi) |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS` | ✓* | Server email untuk tiket & kode MFA cadangan (§8a) |
+| `MAIL_FROM` | ✓* | Pengirim, mis. `PKAG Event <no-reply@domain-anda.id>` |
+| `RESEND_API_KEY` | – | Hanya bila `MAIL_DRIVER=resend` |
+| `POSTER_STORAGE` | – | `gcs` atau `cloudinary` (kosong: gcs bila `GCS_BUCKET` diisi) |
+| `GCS_BUCKET`, `GCS_PUBLIC_URL` | ✓* | Bucket poster event (§8b) |
+| `CLOUDINARY_*` | – | Hanya bila `POSTER_STORAGE=cloudinary` / menghapus poster lama di Cloudinary |
 | `APPS_SCRIPT_UPLOAD_URL`, `APPS_SCRIPT_SECRET`, `GOOGLE_*` | – | Upload file form & galeri |
 | `DATABASE_POOL_MAX` | – | Bawaan 10 koneksi per instance |
 | `BUILD_ID` | – | Diisi otomatis saat build; berubah tiap deploy → sesi lama logout |
@@ -99,7 +102,7 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 App Runner perlu dua arah:
 
 1. **Ke RDS** (private) → lewat **VPC connector**.
-2. **Ke internet** (Resend, Cloudinary, Google) → begitu VPC connector dipakai, *semua*
+2. **Ke internet** (SMTP, Google Cloud Storage, Apps Script) → begitu VPC connector dipakai, *semua*
    lalu lintas keluar lewat VPC, jadi subnet connector harus **private subnet dengan
    rute ke NAT Gateway**.
 
@@ -182,10 +185,48 @@ Konsol **Secrets Manager → Store a new secret → Other type of secret**, satu
 - `pkag/DATABASE_URL` → `postgres://pkag_app:PASSWORD@ENDPOINT:5432/pkag`
   (karakter khusus di password harus di-URL-encode, mis. `@` → `%40`)
 - `pkag/JWT_SECRET`, `pkag/COOKIE_SECRET`, `pkag/ABSENSI_JWT_SECRET`
-- `pkag/RESEND_API_KEY`, `pkag/CLOUDINARY_API_SECRET`, `pkag/APPS_SCRIPT_SECRET`, …
+- `pkag/MFA_SECRET`, `pkag/SMTP_PASS`, `pkag/GOOGLE_PRIVATE_KEY`, `pkag/APPS_SCRIPT_SECRET`, …
 
 App Runner membutuhkan **instance role** dengan izin membaca secret tersebut
 (`secretsmanager:GetSecretValue`, dibatasi ke ARN `pkag/*`).
+
+---
+
+## 8a. Email lewat SMTP
+
+Email tiket & kode MFA cadangan dikirim lewat server SMTP (`MAIL_DRIVER=smtp`).
+
+| Penyedia | `SMTP_HOST` | `SMTP_PORT` / `SMTP_SECURE` | Catatan |
+|---|---|---|---|
+| Microsoft 365 | `smtp.office365.com` | 587 / false | Aktifkan *Authenticated SMTP* untuk mailbox pengirim |
+| Google Workspace | `smtp.gmail.com` | 587 / false | Pakai *App Password* (butuh 2FA); batas ±2.000 email/hari |
+| Amazon SES | `email-smtp.ap-southeast-1.amazonaws.com` | 587 / false | Buat *SMTP credentials* di konsol SES, verifikasi domain, keluar dari sandbox |
+
+- Port **25 diblokir** AWS untuk lalu lintas keluar — pakai 587 atau 465 (`SMTP_SECURE=true`).
+- `MAIL_FROM` harus alamat yang diizinkan server SMTP (biasanya sama dengan `SMTP_USER`
+  atau domain yang sudah diverifikasi). Pasang SPF/DKIM agar tidak masuk spam.
+- Cek dengan mendaftar ke event uji; bila gagal, log App Runner menampilkan
+  `Mailer: gagal mengirim (smtp)` beserta alasannya.
+
+---
+
+## 8b. Poster event di Google Cloud Storage
+
+Poster event disimpan di bucket GCS (`POSTER_STORAGE=gcs`). Kredensial memakai service
+account yang sama dengan Google Drive (`GOOGLE_SERVICE_ACCOUNT_EMAIL`, `GOOGLE_PRIVATE_KEY`).
+
+1. Google Cloud Console → **Cloud Storage → Create bucket**
+   - Nama: `pkag-event-files` (unik global) → isi `GCS_BUCKET`
+   - Region: `asia-southeast1` (Singapura, dekat App Runner) atau `asia-southeast2` (Jakarta)
+   - Access control: **Uniform**; matikan *Enforce public access prevention*
+2. Bucket → **Permissions → Grant access**
+   - `allUsers` → role **Storage Object Viewer** (poster tampil di halaman publik)
+   - service account aplikasi → role **Storage Object Admin**
+3. Isi env `POSTER_STORAGE=gcs`, `GCS_BUCKET=pkag-event-files`.
+   `GCS_PUBLIC_URL` opsional (bawaan `https://storage.googleapis.com/<bucket>`).
+
+Poster lama yang masih di Cloudinary **tetap tampil** (URL-nya tidak berubah). Saat poster
+diganti/event dihapus, file lama di Cloudinary hanya ikut dihapus bila `CLOUDINARY_*` masih diisi.
 
 ---
 
@@ -292,6 +333,8 @@ Setiap deploy mengganti `BUILD_ID`, sehingga semua admin/anggota diminta login u
 
 ## 14. Yang belum termasuk di branch ini
 
-- **Upload file ke S3**: poster tetap ke Cloudinary, file form/galeri tetap ke Google Drive.
+- **File form & galeri** masih lewat Google Apps Script + Drive (poster sudah ke GCS).
+- **Kompresi otomatis poster**: Cloudinary dulu mengompres gambar; GCS menyimpan file apa adanya
+  (batas ukuran upload tetap berlaku). Kompres poster sebelum diunggah bila perlu.
 - **CI/CD otomatis** (GitHub Actions build → ECR): langkah §7 masih manual.
 - **Infrastructure as Code** (Terraform/CDK): resource dibuat lewat konsol.

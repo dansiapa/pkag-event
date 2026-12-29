@@ -7,7 +7,7 @@ import upload, { setUploadType, handleUploadError } from '../middleware/upload.j
 import { uploadLimiter } from '../middleware/rateLimiter.js';
 import { generateSlug } from '../utils/helpers.js';
 import { toBool, toInt } from '../utils/coerce.js';
-import { uploadToCloudinary, deleteFromCloudinary, getPublicIdFromUrl } from '../utils/cloudinary.js';
+import { uploadPoster, deletePoster } from '../utils/posterStorage.js';
 import fs from 'fs';
 import crypto from 'crypto';
 import path from 'path';
@@ -47,10 +47,9 @@ router.post('/',
       let posterPath = null;
       if (req.file) {
         try {
-          const uploaded = await uploadToCloudinary(req.file.buffer, 'pkag-event/events');
-          posterPath = uploaded.secure_url;
+          posterPath = await uploadPoster(req.file);
         } catch (uploadError) {
-          console.error('Cloudinary poster upload failed:', uploadError);
+          console.error('Poster upload failed:', uploadError);
           return res.status(500).json({
             success: false,
             message: 'Gagal mengunggah poster ke penyimpanan cloud'
@@ -153,14 +152,14 @@ router.put('/:id',
       let oldPosterToDelete = null;
       if (req.file) {
         try {
-          const uploaded = await uploadToCloudinary(req.file.buffer, 'pkag-event/events');
+          const posterUrl = await uploadPoster(req.file);
           setClause.push('poster_path = ?');
-          values.push(uploaded.secure_url);
-          if (existing.poster_path && existing.poster_path.includes('cloudinary.com')) {
+          values.push(posterUrl);
+          if (existing.poster_path && /^https?:\/\//.test(existing.poster_path)) {
             oldPosterToDelete = existing.poster_path;
           }
         } catch (uploadError) {
-          console.error('Cloudinary poster upload failed:', uploadError);
+          console.error('Poster upload failed:', uploadError);
           return res.status(500).json({
             success: false,
             message: 'Gagal mengunggah poster ke penyimpanan cloud'
@@ -174,17 +173,8 @@ router.put('/:id',
       values.push(id);
       await db.prepare(`UPDATE events SET ${setClause.join(', ')} WHERE id = ?`).run(...values);
       
-      // Hapus poster lama dari Cloudinary setelah update berhasil (best effort)
-      if (oldPosterToDelete) {
-        const publicId = getPublicIdFromUrl(oldPosterToDelete);
-        if (publicId) {
-          try {
-            await deleteFromCloudinary(publicId);
-          } catch (deleteError) {
-            console.warn('Gagal menghapus poster lama dari Cloudinary:', deleteError);
-          }
-        }
-      }
+      // Hapus poster lama (GCS / Cloudinary) setelah update berhasil (best effort)
+      if (oldPosterToDelete) await deletePoster(oldPosterToDelete);
       
       res.json({ success: true, message: 'Event updated' });
     } catch (err) {
@@ -219,11 +209,14 @@ router.delete('/:id', authenticateToken, requireAdmin, validators.idParam, handl
       const event = await db.prepare('SELECT poster_path FROM events WHERE id = ?').get(id);
       if (!event) return res.status(404).json({ success: false, message: 'Event not found' });
       
-      if (event.poster_path) {
+      if (event.poster_path && event.poster_path.startsWith('/uploads/')) {
+        // Poster lama versi upload lokal
         const filePath = path.join(config.uploadPath, event.poster_path.replace('/uploads/', ''));
         if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
       }
       await db.prepare('DELETE FROM events WHERE id = ?').run(id);
+      // Poster di cloud (GCS / Cloudinary) dibersihkan setelah event terhapus (best effort)
+      if (event.poster_path && /^https?:\/\//.test(event.poster_path)) await deletePoster(event.poster_path);
       
       res.json({ success: true, message: 'Event deleted' });
     } catch (err) {
