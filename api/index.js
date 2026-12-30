@@ -8,6 +8,7 @@ import cookieParser from 'cookie-parser';
 
 import config from './config.js';
 import { initDatabase } from './database/db.js';
+import { initAbsensiDatabase } from './database/absensiDb.js';
 import { idleMinutes } from './utils/sessions.js';
 import { absensiIdleMinutes } from './middleware/absensiAuth.js';
 import { sanitizeAll } from './middleware/validator.js';
@@ -101,6 +102,14 @@ const initDb = async () => {
   if (!dbInitialized) {
     await initDatabase();
     dbInitialized = true;
+    // Modul absensi ikut disiapkan (tabel + admin awal) pada request API
+    // pertama, bukan baru saat /api/absensi dibuka. Gagal di sini tidak
+    // menghentikan API event; route absensi akan mencoba lagi sendiri.
+    try {
+      await initAbsensiDatabase();
+    } catch (err) {
+      console.error('[ABSENSI] DB init error:', err.message);
+    }
   }
 };
 

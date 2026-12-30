@@ -195,7 +195,11 @@ export async function initAbsensiDatabase() {
 
     absensiInitialized = true;
     console.log(`[ABSENSI] Database siap (${wibDateTime()} WIB)`);
-  })();
+  })().catch((err) => {
+    // Gagal (mis. DB belum terjangkau): izinkan percobaan ulang di request berikutnya.
+    absensiInitPromise = null;
+    throw err;
+  });
 
   return absensiInitPromise;
 }
