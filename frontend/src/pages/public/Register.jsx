@@ -5,7 +5,7 @@ import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeftIcon, CheckIcon, CalendarIcon, MapPinIcon, MinusIcon, PlusIcon, CopyIcon, DownloadIcon, MailIcon, AlertCircleIcon } from '../../components/icons';
 import { useLanguageStore } from '../../hooks/useLanguage';
 import SiteShell from '../../site/SiteShell';
-import { BookingLayout, BookingInfo, BookingConsents, SiteSubmit, allConsentsChecked } from '../../site/Booking';
+import { BookingLayout, BookingInfo, BookingConsents, SiteSubmit, allConsentsChecked, TicketFlowModal, flowEnabled } from '../../site/Booking';
 import { useSiteStore } from '../../site/useSite';
 import { tx } from '../../site/helpers';
 import { Button, Input, Loading, toast } from '../../components/ui';
@@ -59,6 +59,9 @@ export default function Register() {
   const booking = useSiteStore((st) => st.site.booking);
   // Centang persetujuan (Admin → Tampilan Website → Halaman Booking)
   const [consents, setConsents] = useState([]);
+  // Pop-up alur tiket: tampil saat halaman dibuka, wajib "Lanjutkan" sebelum submit.
+  const [flowAccepted, setFlowAccepted] = useState(false);
+  const [flowOpen, setFlowOpen] = useState(true);
   const draftKey = draftKeyFor(slug);
   const [savedDraft] = useState(() => loadDraft(draftKey));
   const [form, setForm] = useState(() => ({ ...EMPTY_FORM, ...(savedDraft?.form || {}) }));
@@ -175,6 +178,10 @@ export default function Register() {
       }
     } else if (form.ticket_count > maxPerPerson) errs.submit = `Maksimal ${maxPerPerson} tiket per orang`;
     if (!allConsentsChecked(booking, consents)) errs.consent = 'Centang semua persetujuan terlebih dahulu';
+    if (flowEnabled(booking) && !flowAccepted) {
+      setFlowOpen(true);
+      return false;
+    }
     setErrors(errs);
     const ok = Object.keys(errs).length === 0;
     if (!ok) {
@@ -575,12 +582,24 @@ export default function Register() {
                 )}
                 
                 <BookingInfo event={event} />
+                {flowEnabled(booking) && (
+                  <button type="button" onClick={() => setFlowOpen(true)}
+                    className="site-h text-lg underline flex items-center gap-1.5" style={{ color: 'var(--site-text)' }}>
+                    {flowAccepted && <CheckIcon className="w-4 h-4" />}
+                    {tx(booking.flow?.reopen, language, 'Lihat alur tiket')}
+                  </button>
+                )}
                 <BookingConsents value={consents} onChange={(v) => { setConsents(v); setErrors((er) => ({ ...er, consent: '' })); }} error={errors.consent} />
 
                 <SiteSubmit loading={submitting}>
                   {submitting ? 'Mendaftar...' : tx(booking?.submit, language, 'SUBMIT BOOKING')}
                 </SiteSubmit>
               </form>
+              <TicketFlowModal
+                event={event}
+                open={flowEnabled(booking) && flowOpen}
+                onContinue={() => { setFlowAccepted(true); setFlowOpen(false); }}
+              />
             </div>
             )}
           </div>
