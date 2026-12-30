@@ -117,6 +117,7 @@ function BookingEditor({ booking, onChange, events }) {
   const [eventId, setEventId] = useState('');
   const per = (eventId && booking.events?.[eventId]) || {};
   const setPer = (nv) => onChange({ ...booking, events: { ...(booking.events || {}), [eventId]: nv } });
+  const setFlow = (patch) => onChange({ ...booking, flow: { ...(booking.flow || {}), ...patch } });
   return (
     <div className="grid lg:grid-cols-2 gap-6">
       <Card className="p-6 space-y-3">
@@ -127,6 +128,21 @@ function BookingEditor({ booking, onChange, events }) {
         <I18nInput label="Judul kotak informasi" value={booking.info_title} onChange={(v) => onChange({ ...booking, info_title: v })} />
         <I18nInput multiline label="Informasi tiket bawaan" value={booking.info} onChange={(v) => onChange({ ...booking, info: v })} />
         <I18nInput label="Tombol submit" value={booking.submit} onChange={(v) => onChange({ ...booking, submit: v })} />
+        <div className="border border-gray-200 rounded-lg p-3 space-y-2 bg-gray-50">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-semibold text-gray-600">Pop-up alur tiket</p>
+            <Toggle label="Aktif" value={booking.flow?.enabled !== false} onChange={(v) => setFlow({ enabled: v })} />
+          </div>
+          <p className="text-xs text-gray-500">
+            Muncul saat halaman booking dibuka. Tombol lanjut baru tampil setelah isi digulir sampai bawah.
+            Saat aktif, centang lama "Understood the ticket flow" otomatis disembunyikan.
+          </p>
+          <I18nInput label="Judul" value={booking.flow?.title} onChange={(v) => setFlow({ title: v })} />
+          <I18nInput multiline label="Isi alur tiket (semua event)" hint="Baris baru dipertahankan" value={booking.flow?.body} onChange={(v) => setFlow({ body: v })} />
+          <I18nInput label="Petunjuk gulir" value={booking.flow?.scroll_hint} onChange={(v) => setFlow({ scroll_hint: v })} />
+          <I18nInput label="Tombol lanjut" value={booking.flow?.button} onChange={(v) => setFlow({ button: v })} />
+          <I18nInput label="Link untuk membuka lagi" value={booking.flow?.reopen} onChange={(v) => setFlow({ reopen: v })} />
+        </div>
         <div>
           <p className="text-xs font-semibold text-gray-600 mb-1">Centang persetujuan (wajib dicentang sebelum submit)</p>
           <div className="space-y-2">
@@ -166,6 +182,7 @@ function BookingEditor({ booking, onChange, events }) {
               hint="Unggah foto, atau tempel link YouTube / Vimeo / file .mp4. Kosong = poster event." />
             <I18nInput multiline label="Dress code" value={per.dress_code} onChange={(v) => setPer({ ...per, dress_code: v })} />
             <I18nInput multiline label="Informasi tiket (khusus event ini)" value={per.info} onChange={(v) => setPer({ ...per, info: v })} />
+            <I18nInput multiline label="Isi pop-up alur tiket (khusus event ini)" hint="Kosong = pakai isi untuk semua event" value={per.flow_body} onChange={(v) => setPer({ ...per, flow_body: v })} />
             <p className="text-xs text-gray-500">Tanggal, jam, lokasi & link Google Maps diambil dari data event (menu Event).</p>
           </>
         ) : <p className="text-sm text-gray-500">Pilih event untuk mengatur media, dress code, dan informasi tiketnya.</p>}

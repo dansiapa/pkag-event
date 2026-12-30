@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react';
 import { CalendarIcon, MapPinIcon, UserIcon, CheckIcon } from '../components/icons';
 import { useLanguageStore } from '../hooks/useLanguage';
 import { getImageUrl } from '../utils/imageUrl';
@@ -127,8 +128,84 @@ export function BookingInfo({ event }) {
   );
 }
 
+/** Pop-up alur tiket aktif? (Admin → Tampilan Website → Halaman Booking) */
+export const flowEnabled = (booking) => booking?.flow?.enabled !== false && !!booking?.flow;
+
 export function bookingConsents(booking) {
-  return (booking?.consents || []).filter((c) => c && c.visible !== false && (c.label?.id || c.label?.en || typeof c.label === 'string'));
+  return (booking?.consents || []).filter((c) => c && c.visible !== false && (c.label?.id || c.label?.en || typeof c.label === 'string'))
+    // Centang lama "Understood the ticket flow" digantikan pop-up alur tiket.
+    .filter((c) => !(flowEnabled(booking) && c.id === 'consent-flow'));
+}
+
+/**
+ * Pop-up alur tiket. Hanya bisa ditutup lewat tombol lanjut, yang baru
+ * muncul setelah isi digulir sampai bawah (langsung muncul bila isinya pendek).
+ */
+export function TicketFlowModal({ event, open, onContinue }) {
+  const { language } = useLanguageStore();
+  const { booking, per } = useBookingConfig(event);
+  const flow = booking.flow || {};
+  const bodyRef = useRef(null);
+  const contentRef = useRef(null);
+  const btnRef = useRef(null);
+  // scrolled: pengguna sudah menggulir sampai bawah (tetap true sesudahnya).
+  // fits: isi muat tanpa digulir — dihitung ulang setiap ukuran berubah
+  // (mis. font web selesai dimuat, layar diputar), jadi tidak salah tampil.
+  const [scrolled, setScrolled] = useState(false);
+  const [fits, setFits] = useState(false);
+  const reached = scrolled || fits;
+  const body = tx(per.flow_body, language) || tx(flow.body, language);
+
+  const onScroll = () => {
+    const el = bodyRef.current;
+    if (el && el.scrollTop + el.clientHeight >= el.scrollHeight - 8) setScrolled(true);
+  };
+
+  useEffect(() => {
+    if (!open) return undefined;
+    setScrolled(false);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const el = bodyRef.current;
+    if (el) el.scrollTop = 0;
+    const measure = () => { if (el) setFits(el.scrollHeight <= el.clientHeight + 8); };
+    measure();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
+    if (ro && el) { ro.observe(el); if (contentRef.current) ro.observe(contentRef.current); }
+    window.addEventListener('resize', measure);
+    document.fonts?.ready?.then(measure).catch(() => {});
+    return () => { ro?.disconnect(); window.removeEventListener('resize', measure); document.body.style.overflow = prev; };
+  }, [open, body]);
+
+  useEffect(() => { if (reached) btnRef.current?.focus(); }, [reached]);
+
+  if (!open) return null;
+  return (
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/50" role="dialog" aria-modal="true" aria-labelledby="ticket-flow-title">
+      <div className="site-shell w-full max-w-lg rounded-2xl shadow-2xl flex flex-col max-h-[85vh]" style={{ background: 'var(--site-input, #fff)', color: 'var(--site-text)' }}>
+        <h2 id="ticket-flow-title" className="site-h text-2xl font-bold px-5 pt-5 pb-3 border-b" style={{ borderColor: 'rgba(0,0,0,.08)' }}>
+          {tx(flow.title, language, 'Alur Tiket')}
+        </h2>
+        <div ref={bodyRef} onScroll={onScroll} tabIndex={0} className="flex-1 min-h-0 overflow-y-auto px-5 py-4 text-sm leading-relaxed">
+          <div ref={contentRef} className="whitespace-pre-line">{body}</div>
+        </div>
+        {/* Tinggi tetap: area isi tidak menyusut saat tombol muncul */}
+        <div className="px-5 pb-5 pt-3 border-t h-[84px] flex items-center justify-center" style={{ borderColor: 'rgba(0,0,0,.08)' }}>
+          {reached ? (
+            <button ref={btnRef} type="button" onClick={onContinue}
+              className="site-h w-full h-14 px-6 rounded-lg text-xl uppercase tracking-wide shadow-md hover:brightness-110 transition"
+              style={{ background: 'var(--site-button)', color: 'var(--site-button-text)' }}>
+              {tx(flow.button, language, 'Lanjutkan')}
+            </button>
+          ) : (
+            <p className="text-center text-sm animate-pulse" style={{ color: 'var(--site-muted)' }}>
+              ↓ {tx(flow.scroll_hint, language, 'Gulir sampai bawah untuk melanjutkan')}
+            </p>
+          )}
+        </div>
+      </div>
+    </div>
+  );
 }
 
 // Centang persetujuan (mis. "Understood the ticket flow", "Privacy Policy").

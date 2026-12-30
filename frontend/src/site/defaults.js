@@ -178,9 +178,38 @@ export const DEFAULT_SITE = {
     info_title: 'Ticket Booking Information',
     info: 'QR akan dikirimkan ke email, lalu tunjukkan saat hari H untuk di-scan.',
     submit: 'SUBMIT BOOKING',
+    // Pop-up alur tiket: muncul saat halaman booking dibuka; tombol lanjut baru
+    // tampil setelah isi digulir sampai bawah. Menggantikan centang "Understood
+    // the ticket flow" (id 'consent-flow' otomatis disembunyikan bila aktif).
+    flow: {
+      enabled: true,
+      title: { id: 'Alur Tiket', en: 'Ticket Flow' },
+      body: {
+        id: [
+          '1. Isi data diri (dan data peserta, bila ada) dengan benar, lalu tekan SUBMIT BOOKING.',
+          '2. QR tiket dikirim ke email yang didaftarkan. Bila tidak ada di Kotak Masuk, cek folder Spam / Promosi.',
+          '3. Simpan QR tiket (screenshot atau buka kembali dari email).',
+          '4. Pada hari H, tunjukkan QR kepada panitia untuk di-scan di pintu masuk.',
+          '5. QR hanya berlaku untuk peserta yang didaftarkan. Jangan bagikan QR kepada orang lain.',
+          '6. Satu email dan satu nomor HP hanya dapat mendaftar satu kali untuk setiap event.',
+          '7. Bila email tidak diterima atau ada perubahan data, hubungi panitia melalui halaman Help & Support.',
+        ].join('\n\n'),
+        en: [
+          '1. Fill in your details (and participants, if any) correctly, then press SUBMIT BOOKING.',
+          '2. Your QR ticket is sent to the registered email. If it is not in your Inbox, check the Spam / Promotions folder.',
+          '3. Keep your QR ticket (take a screenshot or open it again from the email).',
+          '4. On the event day, show the QR to the committee to be scanned at the entrance.',
+          '5. The QR is only valid for the registered participants. Do not share it with others.',
+          '6. One email and one phone number can register only once per event.',
+          '7. If you do not receive the email or need to change your data, contact the committee via the Help & Support page.',
+        ].join('\n\n'),
+      },
+      scroll_hint: { id: 'Gulir sampai bawah untuk melanjutkan', en: 'Scroll to the bottom to continue' },
+      button: { id: 'Saya mengerti, lanjutkan', en: 'I understand, continue' },
+      reopen: { id: 'Lihat alur tiket', en: 'View ticket flow' },
+    },
     // Centang wajib sebelum submit (link opsional, mis. ke halaman kebijakan privasi)
     consents: [
-      { id: 'consent-flow', label: 'Understood the ticket flow', link: '/help', visible: true },
       { id: 'consent-privacy', label: 'Privacy Policy', link: '', visible: true },
     ],
     // Per event (kunci = id event): media_url, dress_code, info
