@@ -5,7 +5,9 @@ import { handleValidationErrors, sanitizeAll } from '../middleware/validator.js'
 import { validators } from '../middleware/validators.js';
 import { snapshotRawBody } from '../middleware/rawBody.js';
 import { generalLimiter, uploadLimiter } from '../middleware/rateLimiter.js';
-import { createUploadTicket, isUploadBridgeConfigured } from '../utils/uploadTicket.js';
+import { createUploadTicket } from '../utils/uploadTicket.js';
+import { uploadDriver, newObjectId, createUploadTarget, verifyUploadedObject } from '../utils/uploadStorage.js';
+import { gcsPublicUrl, gcsObjectNameFromUrl, deleteFromGcs } from '../utils/gcs.js';
 import {
   getDriveFileMeta, isUnderRootFolder, isDriveConfigured,
   setDriveFilePublic, deleteDriveFile,
@@ -20,6 +22,10 @@ const ALLOWED_IMAGE_MIME = /^image\/(jpeg|png|webp)$/;
 
 // Sub-folder di dalam folder root Drive tempat semua foto galeri disimpan.
 const DRIVE_SUBFOLDER = 'Galeri';
+
+// GCS: objek galeri publik gallery/<uuid>.<ext> di GCS_BUCKET
+const GCS_EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
+const GCS_GALLERY_RE = /^gallery\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp)$/;
 
 const sanitizeFileName = (name) =>
   String(name || 'foto.jpg')
@@ -125,10 +131,11 @@ router.post('/upload/init',
   generalLimiter,
   async (req, res) => {
     try {
-      if (!isUploadBridgeConfigured()) {
+      const driver = uploadDriver('public');
+      if (!driver) {
         return res.status(503).json({
           success: false,
-          message: 'Layanan upload Google Drive belum dikonfigurasi di server',
+          message: 'Layanan upload belum dikonfigurasi di server',
         });
       }
 
@@ -151,6 +158,21 @@ router.post('/upload/init',
       }
 
       const fileName = sanitizeFileName(file_name);
+
+      // GCS: browser PUT langsung ke bucket publik via signed URL.
+      if (driver === 'gcs') {
+        const target = createUploadTarget({
+          kind: 'public',
+          name: `gallery/${newObjectId()}.${GCS_EXT[mime]}`,
+          contentType: mime,
+          cacheControl: 'public, max-age=31536000, immutable',
+        });
+        return res.json({
+          success: true,
+          data: { ...target, file_name: fileName, max_bytes: MAX_IMAGE_MB * 1024 * 1024 },
+        });
+      }
+
       const ticket = createUploadTicket({
         s: DRIVE_SUBFOLDER,  // sub-folder "Galeri" di dalam folder root
         n: fileName,        // nama file
@@ -163,6 +185,7 @@ router.post('/upload/init',
       res.json({
         success: true,
         data: {
+          method: 'apps_script',
           upload_url: process.env.APPS_SCRIPT_UPLOAD_URL || '',
           ticket,
           file_name: fileName,
@@ -190,6 +213,40 @@ router.post('/upload/complete',
     try {
       const body = raw(req);
       const { title_id, title_en, description_id, description_en, display_order } = body;
+
+      // GCS: verifikasi objek (ukuran & tipe), simpan URL publiknya.
+      if (body.object !== undefined) {
+        const object = String(body.object || '');
+        if (uploadDriver('public') !== 'gcs') {
+          return res.status(503).json({ success: false, message: 'Layanan upload GCS belum dikonfigurasi di server' });
+        }
+        if (!GCS_GALLERY_RE.test(object)) {
+          return res.status(400).json({ success: false, message: 'Objek upload tidak valid' });
+        }
+        await verifyUploadedObject({
+          kind: 'public',
+          name: object,
+          maxBytes: MAX_IMAGE_MB * 1024 * 1024,
+          mimeOk: (m) => ALLOWED_IMAGE_MIME.test(m),
+        });
+        const url = gcsPublicUrl(object);
+        const result = await db.prepare(`
+          INSERT INTO gallery (title_id, title_en, description_id, description_en, image_path, display_order)
+          VALUES (?, ?, ?, ?, ?, ?)
+        `).run(
+          req.body.title_id || null,
+          req.body.title_en || null,
+          req.body.description_id || null,
+          req.body.description_en || null,
+          url,
+          parseInt(display_order) || 0
+        );
+        return res.status(201).json({
+          success: true,
+          message: 'Foto galeri ditambahkan',
+          data: { id: result.lastInsertRowid, image_path: url, image_full: url, file_name: sanitizeFileName(body.file_name) },
+        });
+      }
 
       const driveFileId = String(body.drive_file_id || '').trim();
       if (!driveFileId || driveFileId.length > 128) {
@@ -252,6 +309,7 @@ router.post('/upload/complete',
         },
       });
     } catch (err) {
+      if (err.status === 400) return res.status(400).json({ success: false, message: err.message });
       console.error('Gallery upload complete error:', err);
       res.status(err.status === 404 ? 400 : 500).json({
         success: false,
@@ -316,9 +374,18 @@ router.delete('/:id',
         return res.status(404).json({ success: false, message: 'Gallery item not found' });
       }
       
+      // Foto di GCS (URL bucket ini) -> hapus objeknya.
+      const gcsObject = gcsObjectNameFromUrl(item.image_path);
+      if (gcsObject) {
+        try {
+          await deleteFromGcs(gcsObject);
+        } catch (deleteError) {
+          console.warn('Gagal menghapus foto dari GCS:', deleteError.message);
+        }
+      }
       // Hapus file di Drive bila galeri ini memang foto dari Drive (File ID).
       // Foto lama hasil Cloudinary (image_path berawalan http) dilewati saja.
-      if (!/^https?:\/\//i.test(item.image_path)) {
+      else if (!/^https?:\/\//i.test(item.image_path)) {
         try {
           await deleteDriveFile(item.image_path);
         } catch (deleteError) {

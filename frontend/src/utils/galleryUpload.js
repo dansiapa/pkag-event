@@ -10,6 +10,7 @@
  * memakai jembatan yang sama (Kode.gs).
  */
 import api from './api';
+import { putToSignedUrl } from './gcsUpload';
 
 const toBase64 = (file) => new Promise((res, rej) => {
   const reader = new FileReader();
@@ -94,6 +95,29 @@ export async function uploadGalleryImage({ file, title_id, title_en, description
   onProgressCb?.(2);
   const initd = await attempt(() => init(), 3);
   onProgressCb?.(8);
+
+  // GCS: PUT langsung ke bucket via signed URL, lalu backend verifikasi & simpan.
+  if (initd.method === 'gcs') {
+    const prog = (p) => onProgressCb?.(Math.max(8, p));
+    let target = initd;
+    try {
+      await attempt(() => putToSignedUrl(file, target, prog), 3);
+    } catch {
+      target = await init(); // URL mungkin kedaluwarsa
+      await putToSignedUrl(file, target, prog);
+    }
+    onProgressCb?.(96);
+    const meta = await attempt(async () => {
+      const r = await api.post('/gallery/upload/complete', {
+        object: target.object,
+        file_name: file.name,
+        title_id, title_en, description_id, description_en, display_order,
+      });
+      return r.data.data;
+    }, 3);
+    onProgressCb?.(100);
+    return meta;
+  }
 
   // Upload: 3x dengan progress, lalu 1x TANPA listener (beberapa browser
   // menolak CORS preflight ketika listener progress dipasang).

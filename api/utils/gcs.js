@@ -115,10 +115,89 @@ export async function uploadToGcs(buffer, name, contentType = 'application/octet
   return { name, url: gcsPublicUrl(name) };
 }
 
-/** Hapus objek `name`. Objek yang sudah tidak ada dianggap sukses. */
-export async function deleteFromGcs(name) {
+// ---------------------------------------------------------------------------
+// Bucket lampiran form (privat). Bila GCS_UPLOAD_BUCKET kosong, memakai
+// GCS_BUCKET. Disarankan bucket TERPISAH tanpa akses publik, karena lampiran
+// form berisi data responden; admin membukanya lewat signed URL sementara.
+// ---------------------------------------------------------------------------
+const uploadBucket = process.env.GCS_UPLOAD_BUCKET || bucket;
+
+/** Nama bucket: 'public' (poster/galeri) atau 'upload' (lampiran form). */
+export function gcsBucket(kind = 'public') {
+  return kind === 'upload' ? uploadBucket : bucket;
+}
+
+/** Siap untuk upload langsung dari browser (signed URL) ke bucket `kind`. */
+export function isGcsUploadConfigured(kind = 'public') {
+  return Boolean(gcsBucket(kind) && email && privateKey);
+}
+
+// RFC 3986: encodeURIComponent tidak menyandikan !'()* — wajib untuk V4.
+const rfc3986 = (s) => encodeURIComponent(s).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+const encodeObjectPath = (name) => name.split('/').map(rfc3986).join('/');
+
+/**
+ * Signed URL V4 (GOOG4-RSA-SHA256), ditandatangani lokal dengan private key
+ * service account — tanpa panggilan jaringan.
+ *
+ * @param {object} o
+ * @param {'GET'|'PUT'} o.method
+ * @param {string} o.name           nama objek
+ * @param {string} [o.bucketName]   bawaan: GCS_BUCKET
+ * @param {number} [o.expiresSec]   1..604800 (maks. 7 hari)
+ * @param {object} [o.headers]      header yang WAJIB dikirim persis oleh klien
+ *                                  (mis. content-type, cache-control)
+ * @param {object} [o.query]        parameter tambahan (mis. response-content-disposition)
+ * @param {Date}   [o.now]          untuk pengujian
+ */
+export function createSignedUrl({ method, name, bucketName = bucket, expiresSec = 900, headers = {}, query = {}, now = new Date() }) {
+  if (!bucketName || !email || !privateKey) throw new Error('GCS belum dikonfigurasi untuk signed URL');
+  const host = 'storage.googleapis.com';
+  const iso = now.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, ''); // YYYYMMDDTHHMMSSZ
+  const date = iso.slice(0, 8);
+  const scope = `${date}/auto/storage/goog4_request`;
+
+  const hdrs = { host };
+  for (const [k, v] of Object.entries(headers)) hdrs[k.toLowerCase()] = String(v).trim();
+  const headerNames = Object.keys(hdrs).sort();
+  const signedHeaders = headerNames.join(';');
+  const canonicalHeaders = headerNames.map((k) => `${k}:${hdrs[k]}\n`).join('');
+
+  const params = {
+    'X-Goog-Algorithm': 'GOOG4-RSA-SHA256',
+    'X-Goog-Credential': `${email}/${scope}`,
+    'X-Goog-Date': iso,
+    'X-Goog-Expires': String(Math.max(1, Math.min(604800, Math.floor(expiresSec)))),
+    'X-Goog-SignedHeaders': signedHeaders,
+    ...query,
+  };
+  const canonicalQuery = Object.keys(params).sort()
+    .map((k) => `${rfc3986(k)}=${rfc3986(String(params[k]))}`).join('&');
+
+  const path = `/${bucketName}/${encodeObjectPath(name)}`;
+  const canonicalRequest = [method, path, canonicalQuery, canonicalHeaders, signedHeaders, 'UNSIGNED-PAYLOAD'].join('\n');
+  const stringToSign = [
+    'GOOG4-RSA-SHA256', iso, scope,
+    crypto.createHash('sha256').update(canonicalRequest).digest('hex'),
+  ].join('\n');
+  const signature = crypto.createSign('RSA-SHA256').update(stringToSign).sign(privateKey, 'hex');
+  return `https://${host}${path}?${canonicalQuery}&X-Goog-Signature=${signature}`;
+}
+
+/** Metadata objek (size, contentType, ...). Error.status 404 bila tidak ada. */
+export async function getGcsObjectMeta(name, bucketName = bucket) {
   const token = await getAccessToken();
-  const res = await fetch(`${API}/b/${encodeURIComponent(bucket)}/o/${encodeURIComponent(name)}`, {
+  const res = await fetch(`${API}/b/${encodeURIComponent(bucketName)}/o/${encodeURIComponent(name)}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) throw await gcsError(res, 'Gagal membaca metadata objek GCS');
+  return res.json();
+}
+
+/** Hapus objek `name`. Objek yang sudah tidak ada dianggap sukses. */
+export async function deleteFromGcs(name, bucketName = bucket) {
+  const token = await getAccessToken();
+  const res = await fetch(`${API}/b/${encodeURIComponent(bucketName)}/o/${encodeURIComponent(name)}`, {
     method: 'DELETE',
     headers: { Authorization: `Bearer ${token}` },
   });

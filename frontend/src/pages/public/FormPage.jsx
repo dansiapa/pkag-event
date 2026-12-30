@@ -4,6 +4,7 @@ import { CheckCircleIcon, AlertCircleIcon } from '../../components/icons';
 import { Card, Button, Input, Loading, toast } from '../../components/ui';
 import { useLanguageStore } from '../../hooks/useLanguage';
 import api from '../../utils/api';
+import { putToSignedUrl } from '../../utils/gcsUpload';
 import { compressVideoToMp4 } from '../../utils/videoCompressor';
 import { renameForType } from '../../utils/imageCompressor';
 
@@ -498,6 +499,26 @@ export function uploadFormFile({ slug, field, file, respondentName, onProgress }
     // 1. Tiket: retry sampai 3x
     const initd = await attempt(() => init(), 3, (n) => { if (onProgress) onProgress(2 + n * 2); });
     if (onProgress) onProgress(8);
+
+    // 2a. GCS: PUT langsung ke bucket via signed URL (file apa adanya, bukan base64)
+    if (initd.method === 'gcs') {
+      const prog = (p) => { if (onProgress) onProgress(Math.max(8, p)); };
+      let target = initd;
+      try {
+        await attempt(() => putToSignedUrl(file, target, prog), 3);
+      } catch {
+        // URL mungkin kedaluwarsa -> minta URL baru lalu ulangi sekali
+        target = await init();
+        await putToSignedUrl(file, target, prog);
+      }
+      if (onProgress) onProgress(96);
+      const meta = await attempt(async () => {
+        const r = await api.post('/forms/uploads/complete', { form_slug: slug, field_id: field.id, object: target.object });
+        return r.data.data;
+      }, 3);
+      if (onProgress) onProgress(100);
+      return meta;
+    }
 
     // 2. Unggah ke Drive: coba 3x DENGAN progress, lalu 1x TANPA listener
     //    progress (beberapa browser menolak CORS preflight saat listener dipasang).

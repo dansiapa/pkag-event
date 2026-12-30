@@ -68,7 +68,9 @@ services:
       CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME:-}
       CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY:-}
       CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET:-}
-      # File form & galeri: Apps Script + Google Drive
+      # File galeri & lampiran form: GCS (signed URL) atau Apps Script + Drive
+      UPLOAD_STORAGE: ${UPLOAD_STORAGE:-}
+      GCS_UPLOAD_BUCKET: ${GCS_UPLOAD_BUCKET:-}
       APPS_SCRIPT_UPLOAD_URL: ${APPS_SCRIPT_UPLOAD_URL:-}
       APPS_SCRIPT_SECRET: ${APPS_SCRIPT_SECRET:-}
       GOOGLE_DRIVE_FOLDER_ID: ${GOOGLE_DRIVE_FOLDER_ID:-}

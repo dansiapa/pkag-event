@@ -3,6 +3,7 @@ import db from '../database/db.js';
 import { authenticateToken, requireAdmin } from '../middleware/auth.js';
 import { sanitizeAll } from '../middleware/validator.js';
 import { decodeHtml, decodeFormField } from '../utils/entities.js';
+import { isFormObject } from './formUploads.js';
 
 // Body ASLI (sebelum sanitasi XSS) — jawaban pengguna disimpan apa adanya
 // (mis. ">500" atau "<500" tidak diubah/dihapus). React meng-escape output
@@ -150,6 +151,28 @@ router.post('/:slug/submit', sanitizeAll, async (req, res) => {
       }
     }
     
+    // Lampiran GCS: hanya objek milik form ini, dan hanya field yang dikenal
+    // yang disimpan. Divalidasi SEBELUM menyimpan respons (tanpa sisa data).
+    const fileMetaFor = (answer) => {
+      if (typeof answer !== 'object' || answer === null) return null;
+      if (answer.storage === 'gcs') {
+        return {
+          storage: 'gcs',
+          object: answer.object,
+          name: String(answer.name || 'file').slice(0, 200),
+          mime_type: String(answer.mime_type || '').slice(0, 100),
+          size: Math.max(0, Number(answer.size) || 0),
+        };
+      }
+      return answer.drive_file_id ? answer : null;
+    };
+    for (const field of visibleFields) {
+      const answer = answers?.[field.id];
+      if (field.field_type === 'file' && answer?.storage === 'gcs' && !isFormObject(answer.object, form.slug)) {
+        return res.status(400).json({ success: false, message: 'Lampiran file tidak valid. Unggah ulang file-nya.' });
+      }
+    }
+
     const responseResult = await db.prepare(`
       INSERT INTO form_responses (form_id, respondent_email, respondent_name) VALUES (?, ?, ?)
     `).run(form.id, respondent_email || null, respondent_name || null);
@@ -165,7 +188,7 @@ router.post('/:slug/submit', sanitizeAll, async (req, res) => {
         // Field upload: metadata file (hasil verifikasi /complete) disimpan
         // ke kolom answer_file; nama file sebagai ringkasan di answer_text.
         if (field.field_type === 'file') {
-          const meta = (typeof answer === 'object' && answer?.drive_file_id) ? answer : null;
+          const meta = fileMetaFor(answer);
           if (meta) {
             await db.prepare('INSERT INTO form_answers (response_id, field_id, answer_text, answer_file) VALUES (?, ?, ?, ?)')
               .run(responseId, field.id, String(meta.name || 'file'), JSON.stringify(meta));

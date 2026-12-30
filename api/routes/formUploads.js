@@ -2,9 +2,12 @@ import express from 'express';
 import db from '../database/db.js';
 import config from '../config.js';
 import { generalLimiter } from '../middleware/rateLimiter.js';
-import { createUploadTicket, isUploadBridgeConfigured } from '../utils/uploadTicket.js';
+import { createUploadTicket } from '../utils/uploadTicket.js';
 import { getDriveFileMeta, isUnderRootFolder, isDriveConfigured } from '../utils/googleDrive.js';
 import { snapshotRawBody } from '../middleware/rawBody.js';
+import {
+  uploadDriver, safeSegment, newObjectId, createUploadTarget, verifyUploadedObject,
+} from '../utils/uploadStorage.js';
 
 const router = express.Router();
 
@@ -28,6 +31,29 @@ const isImageMime = (m) => /^image\//.test(m) && m !== 'image/svg+xml';
 const isVideoMime = (m) => /^video\//.test(m);
 const isVideoMp4Mime = (m) => /^video\/mp4$/i.test(m);
 
+/** Aturan field upload yang diset admin: tipe yang diizinkan & ukuran maks. */
+function fieldRules(field) {
+  let rules = null;
+  try { rules = field.validation_rules ? JSON.parse(field.validation_rules) : null; } catch { rules = null; }
+  const allowed = rules?.allowed || 'both';
+  const maxMb = Math.min(Math.max(parseInt(rules?.max_size_mb) || DEFAULT_MAX_MB, 1), FILE_HARD_MAX_MB);
+  const mimeOk = (m) => (allowed === 'image' ? isImageMime(m)
+    : allowed === 'video' ? isVideoMp4Mime(m)
+    : (isImageMime(m) || isVideoMp4Mime(m)));
+  return { allowed, maxMb, maxBytes: maxMb * 1024 * 1024, mimeOk };
+}
+
+// Objek lampiran: forms/<slug>/<sub-folder>/<uuid>-<nama file>
+const UUID_RE = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+const formObjectPrefix = (slug) => `forms/${safeSegment(slug, 'form', 100)}/`;
+export const isFormObject = (name, slug) => {
+  if (typeof name !== 'string' || name.length > 400 || name.includes('..')) return false;
+  const prefix = formObjectPrefix(slug);
+  if (!name.startsWith(prefix)) return false;
+  return new RegExp(`^[^/]+/${UUID_RE}-[^/]+$`).test(name.slice(prefix.length));
+};
+const fileNameFromObject = (name) => name.split('/').pop().replace(new RegExp(`^${UUID_RE}-`), '');
+
 /** Ambil form publik aktif (jendela waktu start/end dihormati). */
 async function getOpenForm(slug) {
   const form = await db.prepare('SELECT * FROM forms WHERE slug = ? AND is_active = 1 AND is_public = 1').get(slug);
@@ -47,7 +73,8 @@ async function getOpenForm(slug) {
  */
 router.post('/init', generalLimiter, async (req, res) => {
   try {
-    if (!isUploadBridgeConfigured()) {
+    const driver = uploadDriver('upload');
+    if (!driver) {
       return res.status(503).json({ success: false, message: 'Layanan upload belum dikonfigurasi di server' });
     }
     const { form_slug, field_id, file_name, mime_type, size_bytes } = raw(req);
@@ -60,16 +87,10 @@ router.post('/init', generalLimiter, async (req, res) => {
       return res.status(400).json({ success: false, message: 'Field upload tidak valid' });
     }
 
-    let rules = null;
-    try { rules = field.validation_rules ? JSON.parse(field.validation_rules) : null; } catch { rules = null; }
-    const allowed = rules?.allowed || 'both';
-    const maxMb = Math.min(Math.max(parseInt(rules?.max_size_mb) || DEFAULT_MAX_MB, 1), FILE_HARD_MAX_MB);
+    const { allowed, maxMb, mimeOk } = fieldRules(field);
 
     const mime = String(mime_type || '').toLowerCase();
-    const okMime = allowed === 'image' ? isImageMime(mime)
-      : allowed === 'video' ? isVideoMp4Mime(mime)
-      : (isImageMime(mime) || isVideoMp4Mime(mime));
-    if (!okMime) {
+    if (!mimeOk(mime)) {
       const expected = allowed === 'image' ? 'foto' : allowed === 'video' ? 'video MP4' : 'foto/video MP4';
       return res.status(400).json({ success: false, message: `Field ini hanya menerima file ${expected}` });
     }
@@ -86,6 +107,17 @@ router.post('/init', generalLimiter, async (req, res) => {
     // Nama file sudah MEMUAT prefix nama responden (dipasang frontend dari kolom
     // pertama form), jadi tidak perlu dikirim terpisah lagi.
     const fileName = sanitizeFileName(file_name);
+
+    // GCS: browser PUT langsung ke bucket lampiran (privat) via signed URL.
+    if (driver === 'gcs') {
+      const object = `${formObjectPrefix(form.slug)}${safeSegment(subfolder, 'Upload', 80)}/${newObjectId()}-${safeSegment(fileName)}`;
+      const target = createUploadTarget({ kind: 'upload', name: object, contentType: mime, cacheControl: 'private, max-age=0' });
+      return res.json({
+        success: true,
+        data: { ...target, file_name: fileName, subfolder, max_bytes: maxMb * 1024 * 1024 },
+      });
+    }
+
     const ticket = createUploadTicket({
       s: subfolder,           // nama sub-folder di Drive
       n: fileName,            // nama file (prefix nama responden sudah termasuk)
@@ -99,6 +131,7 @@ router.post('/init', generalLimiter, async (req, res) => {
     res.json({
       success: true,
       data: {
+        method: 'apps_script',
         upload_url: config.appsScriptUploadUrl,
         ticket,
         file_name: fileName,
@@ -120,7 +153,7 @@ router.post('/init', generalLimiter, async (req, res) => {
  */
 router.post('/complete', generalLimiter, async (req, res) => {
   try {
-    const { form_slug, field_id, drive_file_id } = raw(req);
+    const { form_slug, field_id, drive_file_id, object } = raw(req);
 
     const form = await getOpenForm(String(form_slug || ''));
     if (!form) return res.status(404).json({ success: false, message: 'Form tidak ditemukan atau sudah ditutup' });
@@ -128,6 +161,22 @@ router.post('/complete', generalLimiter, async (req, res) => {
     const field = await db.prepare('SELECT * FROM form_fields WHERE id = ? AND form_id = ?').get(field_id, form.id);
     if (!field || field.field_type !== 'file') {
       return res.status(400).json({ success: false, message: 'Field upload tidak valid' });
+    }
+
+    // GCS: cek objek benar-benar ada, milik form ini, dan sesuai aturan field.
+    if (object !== undefined) {
+      if (uploadDriver('upload') !== 'gcs') {
+        return res.status(503).json({ success: false, message: 'Layanan upload GCS belum dikonfigurasi di server' });
+      }
+      if (!isFormObject(object, form.slug)) {
+        return res.status(400).json({ success: false, message: 'Objek upload tidak valid' });
+      }
+      const { maxBytes, mimeOk } = fieldRules(field);
+      const meta = await verifyUploadedObject({ kind: 'upload', name: object, maxBytes, mimeOk });
+      return res.json({
+        success: true,
+        data: { storage: 'gcs', object, name: fileNameFromObject(object), mime_type: meta.contentType, size: meta.size },
+      });
     }
 
     if (!drive_file_id || typeof drive_file_id !== 'string' || drive_file_id.length > 128) {
@@ -178,6 +227,7 @@ router.post('/complete', generalLimiter, async (req, res) => {
       },
     });
   } catch (err) {
+    if (err.status === 400) return res.status(400).json({ success: false, message: err.message });
     console.error('Upload complete error:', err);
     res.status(err.status === 404 ? 400 : 500).json({
       success: false,

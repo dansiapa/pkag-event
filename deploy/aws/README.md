@@ -18,8 +18,8 @@ satu container (API + frontend) di **App Runner**, database di **RDS PostgreSQL*
       ▼
  Amazon RDS PostgreSQL 16  
 
- Layanan luar: server SMTP (email), Google Cloud Storage (poster),
- Google Apps Script + Drive (file form & galeri)
+ Layanan luar: server SMTP (email), Google Cloud Storage
+ (poster, foto galeri, lampiran form)
 ```
 
 | Komponen | Layanan AWS | Catatan |
@@ -86,9 +86,12 @@ Contoh lengkap: [`app.env.example`](app.env.example).
 | `MAIL_FROM` | ✓* | Pengirim, mis. `PKAG Event <no-reply@domain-anda.id>` |
 | `RESEND_API_KEY` | – | Hanya bila `MAIL_DRIVER=resend` |
 | `POSTER_STORAGE` | – | `gcs` atau `cloudinary` (kosong: gcs bila `GCS_BUCKET` diisi) |
-| `GCS_BUCKET`, `GCS_PUBLIC_URL` | ✓* | Bucket poster event (§8b) |
+| `GCS_BUCKET`, `GCS_PUBLIC_URL` | ✓* | Bucket publik: poster event & foto galeri (§8b) |
+| `GCS_UPLOAD_BUCKET` | – | Bucket **privat** lampiran form (§8b); kosong = `GCS_BUCKET` |
+| `UPLOAD_STORAGE` | – | `gcs` atau `apps_script` (kosong: gcs bila GCS lengkap) |
+| `GOOGLE_SERVICE_ACCOUNT_EMAIL`, `GOOGLE_PRIVATE_KEY` | ✓* | Service account untuk GCS |
 | `CLOUDINARY_*` | – | Hanya bila `POSTER_STORAGE=cloudinary` / menghapus poster lama di Cloudinary |
-| `APPS_SCRIPT_UPLOAD_URL`, `APPS_SCRIPT_SECRET`, `GOOGLE_*` | – | Upload file form & galeri |
+| `APPS_SCRIPT_UPLOAD_URL`, `APPS_SCRIPT_SECRET`, `GOOGLE_DRIVE_FOLDER_ID` | – | Hanya bila `UPLOAD_STORAGE=apps_script` (jembatan lama ke Drive) |
 | `DATABASE_POOL_MAX` | – | Bawaan 10 koneksi per instance |
 | `BUILD_ID` | – | Diisi otomatis saat build; berubah tiap deploy → sesi lama logout |
 
@@ -188,7 +191,7 @@ Konsol **Secrets Manager → Store a new secret → Other type of secret**, satu
 - `pkag/DATABASE_URL` → `postgres://pkag_app:PASSWORD@ENDPOINT:5432/pkag`
   (karakter khusus di password harus di-URL-encode, mis. `@` → `%40`)
 - `pkag/JWT_SECRET`, `pkag/COOKIE_SECRET`, `pkag/ABSENSI_JWT_SECRET`
-- `pkag/MFA_SECRET`, `pkag/SMTP_PASS`, `pkag/GOOGLE_PRIVATE_KEY`, `pkag/APPS_SCRIPT_SECRET`, …
+- `pkag/MFA_SECRET`, `pkag/SMTP_PASS`, `pkag/GOOGLE_PRIVATE_KEY`, …
 
 App Runner membutuhkan **instance role** dengan izin membaca secret tersebut
 (`secretsmanager:GetSecretValue`, dibatasi ke ARN `pkag/*`).
@@ -213,10 +216,22 @@ Email tiket & kode MFA cadangan dikirim lewat server SMTP (`MAIL_DRIVER=smtp`).
 
 ---
 
-## 8b. Poster event di Google Cloud Storage
+## 8b. File di Google Cloud Storage (poster, galeri, lampiran form)
 
-Poster event disimpan di bucket GCS (`POSTER_STORAGE=gcs`). Kredensial memakai service
-account yang sama dengan Google Drive (`GOOGLE_SERVICE_ACCOUNT_EMAIL`, `GOOGLE_PRIVATE_KEY`).
+Semua file disimpan di GCS memakai satu service account (`GOOGLE_SERVICE_ACCOUNT_EMAIL`,
+`GOOGLE_PRIVATE_KEY`). Apps Script & Google Drive tidak diperlukan.
+
+| File | Bucket | Lokasi objek | Akses |
+|---|---|---|---|
+| Poster event | `GCS_BUCKET` | `events/…` | Publik |
+| Foto galeri | `GCS_BUCKET` | `gallery/<uuid>.<ext>` | Publik |
+| Lampiran form | `GCS_UPLOAD_BUCKET` (disarankan, privat) | `forms/<slug>/<pertanyaan>/<uuid>-<nama>` | Privat; admin membuka lewat link sementara (12 jam) |
+
+Foto galeri & lampiran form diunggah **langsung dari browser ke GCS** (signed URL, berlaku
+15 menit), tidak melewati App Runner. Server lalu memeriksa ukuran & tipe file; file yang
+tidak sesuai dihapus.
+
+**Bucket publik (poster & galeri)**
 
 1. Google Cloud Console → **Cloud Storage → Create bucket**
    - Nama: `pkag-event-files` (unik global) → isi `GCS_BUCKET`
@@ -227,6 +242,36 @@ account yang sama dengan Google Drive (`GOOGLE_SERVICE_ACCOUNT_EMAIL`, `GOOGLE_P
    - service account aplikasi → role **Storage Object Admin**
 3. Isi env `POSTER_STORAGE=gcs`, `GCS_BUCKET=pkag-event-files`.
    `GCS_PUBLIC_URL` opsional (bawaan `https://storage.googleapis.com/<bucket>`).
+
+**Bucket privat lampiran form (disarankan)**
+
+Lampiran form berisi data responden, jadi sebaiknya tidak di bucket publik.
+
+1. Buat bucket kedua, mis. `pkag-event-uploads`: Access control **Uniform**,
+   *Enforce public access prevention* **dibiarkan aktif** (jangan beri akses `allUsers`).
+2. Service account aplikasi → role **Storage Object Admin** di bucket ini.
+3. Isi env `GCS_UPLOAD_BUCKET=pkag-event-uploads`.
+
+Bila `GCS_UPLOAD_BUCKET` kosong, lampiran disimpan di `GCS_BUCKET` (publik). Nama objek
+memuat UUID acak sehingga sulit ditebak, tetapi tetap bisa dibuka siapa pun yang tahu link-nya.
+
+**CORS (wajib untuk upload dari browser)**
+
+Ubah `origin` di `deploy/aws/gcs-cors.json` menjadi domain aplikasi (bisa lebih dari satu,
+mis. domain App Runner & domain sendiri), lalu pasang ke **kedua** bucket:
+
+```bash
+gcloud storage buckets update gs://pkag-event-files   --cors-file=deploy/aws/gcs-cors.json
+gcloud storage buckets update gs://pkag-event-uploads --cors-file=deploy/aws/gcs-cors.json
+```
+
+Tanpa CORS, upload galeri/lampiran gagal dengan pesan "Koneksi ke penyimpanan gagal".
+
+**Opsional: bersihkan upload yang tidak jadi dikirim.** Responden bisa mengunggah file lalu
+tidak menekan Kirim. Pasang *Lifecycle rule* di bucket lampiran bila ingin file lama dihapus
+otomatis (mis. umur > 365 hari) — sesuaikan dengan kebijakan retensi data.
+
+**Cek konfigurasi:** `node scripts/gcs-check.js` (di folder `api/`).
 
 Poster lama yang masih di Cloudinary **tetap tampil** (URL-nya tidak berubah). Saat poster
 diganti/event dihapus, file lama di Cloudinary hanya ikut dihapus bila `CLOUDINARY_*` masih diisi.
@@ -330,13 +375,17 @@ Setiap deploy mengganti `BUILD_ID`, sehingga semua admin/anggota diminta login u
 | `self-signed certificate` / SSL error | `DATABASE_SSL` harus `verify` (RDS) atau `disable` (Postgres lokal) |
 | `password authentication failed` | Password di `DATABASE_URL` belum di-URL-encode |
 | Email/upload gagal, DB jalan | Subnet VPC connector tidak punya rute ke NAT Gateway |
+| Upload galeri/lampiran: "Koneksi ke penyimpanan gagal" | CORS bucket belum dipasang / domain belum ada di `origin` (§8b) |
+| Upload: "Izin upload kedaluwarsa" | Jam server/klien sangat meleset, atau header upload diubah proxy |
 | `too many connections` | Turunkan `DATABASE_POOL_MAX` atau naikkan kelas RDS (koneksi = instance × pool) |
 
 ---
 
 ## 14. Yang belum termasuk di branch ini
 
-- **File form & galeri** masih lewat Google Apps Script + Drive (poster sudah ke GCS).
+- **File lama di Google Drive** (lampiran & galeri sebelum pindah ke GCS) tidak dipindahkan
+  otomatis. Foto galeri lama tetap tampil selama file Drive-nya masih publik; link lampiran
+  lama tetap menunjuk ke Drive.
 - **Kompresi otomatis poster**: Cloudinary dulu mengompres gambar; GCS menyimpan file apa adanya
   (batas ukuran upload tetap berlaku). Kompres poster sebelum diunggah bila perlu.
 - **CI/CD otomatis** (GitHub Actions build → ECR): langkah §7 masih manual.

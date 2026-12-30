@@ -3,6 +3,32 @@ import db from '../database/db.js';
 import { authenticateToken, requireAdmin } from '../middleware/auth.js';
 import { sanitizeAll } from '../middleware/validator.js';
 import { decodeHtml, decodeFormField } from '../utils/entities.js';
+import { createViewUrl } from '../utils/uploadStorage.js';
+import { deleteFromGcs, gcsBucket } from '../utils/gcs.js';
+
+/** Nama objek GCS lampiran untuk respons-respons form (untuk dibersihkan). */
+async function gcsObjectsOfForm(formId) {
+  const rows = await db.prepare(`
+    SELECT a.answer_file FROM form_answers a
+    JOIN form_responses r ON r.id = a.response_id
+    WHERE r.form_id = ? AND a.answer_file IS NOT NULL
+  `).all(formId);
+  const names = [];
+  for (const row of rows) {
+    try {
+      const m = JSON.parse(row.answer_file);
+      if (m?.storage === 'gcs' && typeof m.object === 'string') names.push(m.object);
+    } catch { /* abaikan */ }
+  }
+  return names;
+}
+
+/** Hapus objek lampiran (best effort; kegagalan hanya dicatat). */
+async function deleteGcsObjects(names) {
+  for (const name of names) {
+    try { await deleteFromGcs(name, gcsBucket('upload')); } catch (e) { console.warn('Gagal menghapus lampiran GCS:', name, e.message); }
+  }
+}
 
 // Body ASLI (sebelum sanitasi XSS) — teks form disimpan apa adanya.
 // React meng-escape output saat render, jadi tetap aman dari XSS.
@@ -195,7 +221,9 @@ router.delete('/:id', authenticateToken, requireAdmin, async (req, res) => {
     const { id } = req.params;
     const form = await db.prepare('SELECT id FROM forms WHERE id = ?').get(id);
     if (!form) return res.status(404).json({ success: false, message: 'Form not found' });
+    const gcsObjects = await gcsObjectsOfForm(id);
     await db.prepare('DELETE FROM forms WHERE id = ?').run(id);
+    await deleteGcsObjects(gcsObjects);
     res.json({ success: true, message: 'Form deleted' });
   } catch (err) {
     console.error('Form delete error:', err);
@@ -226,6 +254,15 @@ router.get('/:id/responses', authenticateToken, requireAdmin, async (req, res) =
           try {
             const fileMeta = JSON.parse(a.answer_file);
             if (fileMeta && typeof fileMeta.name === 'string') fileMeta.name = decodeHtml(fileMeta.name);
+            // Lampiran GCS (privat): link lihat sementara dibuat saat ini juga.
+            if (fileMeta?.storage === 'gcs' && typeof fileMeta.object === 'string') {
+              try {
+                fileMeta.view_link = createViewUrl({ kind: 'upload', name: fileMeta.object, fileName: fileMeta.name });
+              } catch (e) {
+                fileMeta.view_link = '';
+                console.warn('Gagal membuat link lampiran GCS:', e.message);
+              }
+            }
             r.answer_files[a.field_id] = fileMeta;
           } catch { /* abaikan */ }
         }
@@ -247,12 +284,15 @@ router.delete('/:id/responses', authenticateToken, requireAdmin, async (req, res
     const form = await db.prepare('SELECT id FROM forms WHERE id = ?').get(id);
     if (!form) return res.status(404).json({ success: false, message: 'Form not found' });
     
+    const gcsObjects = await gcsObjectsOfForm(id);
     // Batch: hapus jawaban dulu, lalu responsenya (sekali round-trip, atomik)
     const results = await db.batch([
       { sql: 'DELETE FROM form_answers WHERE response_id IN (SELECT id FROM form_responses WHERE form_id = ?)', args: [id] },
       { sql: 'DELETE FROM form_responses WHERE form_id = ?', args: [id] },
     ]);
     
+    await deleteGcsObjects(gcsObjects);
+
     res.json({
       success: true,
       message: `Semua respons dikosongkan (${results[1].changes} respons dihapus)`,
