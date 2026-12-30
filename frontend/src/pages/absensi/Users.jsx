@@ -218,7 +218,7 @@ function ResetModal({ resetTarget, setResetTarget, newPassword, setNewPassword, 
         type="text"
         value={newPassword}
         onChange={(e) => setNewPassword(e.target.value)}
-        placeholder="mis. Absensi2026!"
+        placeholder="Kosongkan agar dibuat otomatis"
       />
       <p className="text-xs text-gray-400 mt-2">
         Minimal 6 karakter. Password baru akan ditampilkan setelah reset — catat atau salin.

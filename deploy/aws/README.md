@@ -53,14 +53,15 @@ Menjalankan image yang sama dengan produksi + PostgreSQL lokal:
 docker compose up --build
 ```
 
-Buat akun admin (di terminal lain):
+Buat akun admin Event & admin Absensi (di terminal lain). Password acak dicetak sekali:
 
 ```powershell
 docker compose exec app node scripts/create-admin.js admin "Administrator"
+docker compose exec app node scripts/create-absensi-admin.js admin_absensi "Admin Absensi"
 ```
 
-Buka http://localhost:8080 → login admin. Admin absensi: `adminabsensi` / `Absensi2026!`
-(wajib ganti password saat login pertama).
+Buka http://localhost:8080 → login admin (`/admin/login`) dan admin absensi (`/absensi/login`,
+wajib ganti password saat login pertama). Tidak ada akun bawaan di kode.
 
 Hapus semua data lokal: `docker compose down -v`.
 

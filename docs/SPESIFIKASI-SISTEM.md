@@ -117,7 +117,7 @@ Angka di atas adalah perkiraan, bukan hasil uji beban.
 | Variabel | Bawaan / fungsi |
 |---|---|
 | `ABSENSI_SESSION_IDLE_MINUTES` | 5 — auto-logout absensi bila tidak aktif |
-| `ABSENSI_ADMIN_USERNAME`, `ABSENSI_ADMIN_PASSWORD` | Akun admin absensi awal (hanya bila belum ada user) |
+| `ABSENSI_ADMIN_USERNAME`, `ABSENSI_ADMIN_PASSWORD` | Opsional. Akun admin absensi awal, dibuat hanya bila tabel `absensi_users` masih kosong dan keduanya diisi (password min. 8 karakter, huruf besar, kecil & angka). Tanpa nilai bawaan — cara utama: `node scripts/create-absensi-admin.js <username> "<Nama Lengkap>"`. Hapus env ini setelah login pertama. |
 | `MAX_FILE_SIZE` | 15 MB (maks. 25 MB) |
 | `RATE_LIMIT_*` | Batas jumlah request per jendela waktu |
 | `JWT_EXPIRES_IN`, `JWT_REFRESH_EXPIRES_IN` | Masa berlaku token |

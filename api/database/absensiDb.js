@@ -30,6 +30,11 @@ const client = createDbClient({
     '',
 });
 
+/** Aturan akun admin absensi (dipakai seed dari env & scripts/create-absensi-admin.js). */
+export const ABSENSI_USERNAME_RE = /^[a-zA-Z0-9_]{3,50}$/;
+export const isStrongPassword = (p) => typeof p === 'string' && p.length >= 8 && p.length <= 128
+  && /[a-z]/.test(p) && /[A-Z]/.test(p) && /\d/.test(p);
+
 const absensiDb = {
   prepare: (sql) => ({
     run: async (...params) => {
@@ -172,13 +177,21 @@ export async function initAbsensiDatabase() {
       try { await client.execute(sql); } catch { /* kolom sudah ada */ }
     }
 
-    // Seed akun admin absensi default (hanya bila belum ada user sama sekali)
+    // Admin absensi pertama (hanya bila belum ada user sama sekali).
+    // TIDAK ada username/password bawaan di kode (CWE-798): dibuat dari env
+    // ABSENSI_ADMIN_USERNAME + ABSENSI_ADMIN_PASSWORD bila keduanya diisi,
+    // atau manual dengan: node scripts/create-absensi-admin.js
     try {
       const existing = await client.execute('SELECT COUNT(*) AS n FROM absensi_users');
       const count = Number(existing.rows?.[0]?.n || 0);
-      if (!count) {
-        const username = process.env.ABSENSI_ADMIN_USERNAME || 'adminabsensi';
-        const password = process.env.ABSENSI_ADMIN_PASSWORD || 'Absensi2026!';
+      const username = String(process.env.ABSENSI_ADMIN_USERNAME || '').trim();
+      const password = String(process.env.ABSENSI_ADMIN_PASSWORD || '');
+      if (!count && (!username || !password)) {
+        console.warn('[ABSENSI] Belum ada akun admin absensi. Buat dengan: node scripts/create-absensi-admin.js <username> "<Nama Lengkap>"');
+      } else if (!count && (!ABSENSI_USERNAME_RE.test(username) || !isStrongPassword(password))) {
+        console.warn('[ABSENSI] ABSENSI_ADMIN_USERNAME / ABSENSI_ADMIN_PASSWORD tidak memenuhi aturan '
+          + '(username 3-50 huruf/angka/underscore; password min. 8 karakter, huruf besar, kecil & angka). Admin tidak dibuat.');
+      } else if (!count) {
         const hash = await bcrypt.hash(password, 12);
         const now = wibStamp();
         await client.execute({
@@ -187,7 +200,7 @@ export async function initAbsensiDatabase() {
                 VALUES (?, ?, ?, ?, 'admin', 1, 1, ?, ?)`,
           args: [username, hash, 'Administrator Absensi', null, now.datetime, now.datetime],
         });
-        console.log(`[ABSENSI] Admin default dibuat: ${username} (wajib ganti password)`);
+        console.log(`[ABSENSI] Admin awal dibuat dari env: ${username} (wajib ganti password)`);
       }
     } catch (e) {
       console.error('[ABSENSI] Seed admin error:', e.message);
